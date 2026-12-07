@@ -19,6 +19,10 @@ defaults:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # The debug APK is published to a fixed pre-release: a link that works on a phone and does not
+    # expire like an artifact does (fourteen days).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -98,6 +102,20 @@ jobs:
           name: myspoti-debug
           path: base/app/build/outputs/apk/debug/*.apk
           retention-days: 14
+
+      # The same APK on a release page: "app-debug.apk" under Releases, installable in one tap.
+      # The tag is not a "v*" one, so the signed release job below is not what runs here.
+      - name: Publish the debug APK
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=debug-build
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "Debug build (latest)" --prerelease \
+              --notes "The debug APK of the last commit: install it on the phone to try the app. Replaced on every build."
+          fi
+          gh release upload "$tag" app/build/outputs/apk/debug/*.apk --clobber
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
