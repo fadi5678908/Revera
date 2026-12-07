@@ -968,7 +968,24 @@ object LocalPlayer {
         val work = segueWork ?: return null
         segueWork = null
         com.music.spotui.automix.AutoMix.journal(work.note)
-        return work.plan
+        val plan = work.plan ?: return null
+        // The listener's own start and end of the two songs (the transition editor), when they moved
+        // them: the mix ends where the outgoing song's part does and the incoming one starts where
+        // its part does. A plan the engine cannot then play is left as the planner timed it.
+        val edit = work.edit
+        if (edit == null || !edit.windowSet) return plan
+        val windowed = app.myspoti.automix.MixWindow.apply(
+            plan, edit.aIn, edit.aOut, edit.bIn, edit.bOut,
+            durationA = ra.duration, durationB = rb.duration, entryFloor = rb.contentStart,
+        )
+        if (windowed === plan) return plan
+        val playable = windowed.segue?.let { app.myspoti.automix.segue.SegueDeck.playable(it) } ?: true
+        if (!playable) {
+            com.music.spotui.automix.AutoMix.journal("a window the engine cannot play: the planner's times kept")
+            return plan
+        }
+        com.music.spotui.automix.AutoMix.journal("window A ${edit.aIn}-${edit.aOut} B ${edit.bIn}-${edit.bOut}: exit ${windowed.exitA} entry ${windowed.entryB}")
+        return windowed
     }
 
     /**
