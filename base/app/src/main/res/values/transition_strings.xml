@@ -16,4 +16,11 @@
     <string name="transition_preset_rise">Rise</string>
     <string name="transition_next_song">Next song</string>
     <string name="transition_next_song_hint">Choose a song after this one to shape the junction.</string>
+
+    <!-- The animation of a song change, in Settings › Transitions. -->
+    <string name="settings_cover_motion_title">Transition animation</string>
+    <string name="settings_cover_motion_detail">How the cover changes when the next song starts, on top of the sound chosen above.</string>
+    <string name="settings_cover_motion_slide">Slide</string>
+    <string name="settings_cover_motion_fade">Fade</string>
+    <string name="settings_cover_motion_smooth">Smooth</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.music.spotui.ui.screens
 
+import com.music.spotui.data.preferences.CoverMotionPref
 import com.music.spotui.data.preferences.TransitionPref.Mode as TransitionMode
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
@@ -858,6 +859,20 @@ private fun TransitionsRow() {
         // Any length from 1 to 12 s on a slider (it was four fixed choices).
         if (mode == TransitionMode.CROSSFADE) com.music.spotui.ui.components.CrossfadeSlider(
             com.music.spotui.ui.theme.AppAccent, AppText, AppMuted, Modifier.padding(top = 12.dp))
+        // The animation of the change itself, beside the sound: the covers can move even on a plain
+        // change with no mix. Slide is what the player always did.
+        Text(stringResource(R.string.settings_cover_motion_title), color = AppText, fontSize = 16.sp,
+            modifier = Modifier.padding(top = 18.dp))
+        Text(stringResource(R.string.settings_cover_motion_detail), color = AppMuted, fontSize = 12.sp,
+            modifier = Modifier.padding(top = 2.dp))
+        Row(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 10.dp),
+        ) {
+            Chip(stringResource(R.string.settings_cover_motion_slide), CoverMotionPref.mode == CoverMotionPref.Mode.SLIDE) { CoverMotionPref.set(ctx, CoverMotionPref.Mode.SLIDE) }
+            Chip(stringResource(R.string.settings_cover_motion_fade), CoverMotionPref.mode == CoverMotionPref.Mode.FADE) { CoverMotionPref.set(ctx, CoverMotionPref.Mode.FADE) }
+            Chip(stringResource(R.string.settings_cover_motion_smooth), CoverMotionPref.mode == CoverMotionPref.Mode.SMOOTH) { CoverMotionPref.set(ctx, CoverMotionPref.Mode.SMOOTH) }
+        }
     }
     if (mode == TransitionMode.AUTOMIX) {
         // The data-plan transitions are the blend's own engine; the session DJ steers only the older planner.

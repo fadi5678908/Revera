@@ -16,4 +16,11 @@
     <string name="transition_preset_rise">صعود</string>
     <string name="transition_next_song">الأغنية التالية</string>
     <string name="transition_next_song_hint">اختر أغنية بعد هذه لتشكيل الانتقال.</string>
+
+    <!-- أنيميشن تبدّل الأغنية، في الإعدادات › الانتقالات. -->
+    <string name="settings_cover_motion_title">أنيميشن الانتقال</string>
+    <string name="settings_cover_motion_detail">كيف يتغيّر الغلاف عند بدء الأغنية التالية، زيادةً على الصوت المختار أعلاه.</string>
+    <string name="settings_cover_motion_slide">انزلاق</string>
+    <string name="settings_cover_motion_fade">تلاشٍ</string>
+    <string name="settings_cover_motion_smooth">Smooth</string>
 </resources>
