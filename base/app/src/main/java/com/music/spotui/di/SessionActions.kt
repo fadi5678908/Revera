@@ -94,6 +94,7 @@ object SessionActions {
             app.getSharedPreferences(name, android.content.Context.MODE_PRIVATE).edit().clear().apply()
         }
         if (forget) com.music.spotui.data.local.ListenHistory.clear()
+        if (forget) com.music.spotui.data.local.MixEdits.clear()
         else com.music.spotui.data.local.ListenHistory.park(key)
         AutoBrowser.clearSession()
         // The API's token, username and Jam, and the plan: the next account's are read.

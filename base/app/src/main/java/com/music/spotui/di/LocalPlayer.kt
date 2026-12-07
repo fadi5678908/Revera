@@ -883,7 +883,8 @@ object LocalPlayer {
     }
 
     /** A data plan being worked out away from the main thread: weighing the candidates takes long enough to be felt there. */
-    private class SegueWork(val ra: app.myspoti.automix.TrackAnalysis, val rb: app.myspoti.automix.TrackAnalysis) {
+    private class SegueWork(val ra: app.myspoti.automix.TrackAnalysis, val rb: app.myspoti.automix.TrackAnalysis,
+                            val edit: com.music.spotui.data.local.MixEdit?) {
         @Volatile var done = false
         var plan: app.myspoti.automix.MixPlan? = null
         var note = ""
@@ -894,14 +895,17 @@ object LocalPlayer {
     /** Whether [choosePlan] has its answer for this pair; asked for the first time, it starts the work. */
     private fun segueDecided(a: LocalTrack, b: LocalTrack, ra: app.myspoti.automix.TrackAnalysis, rb: app.myspoti.automix.TrackAnalysis, earliest: Double): Boolean {
         if (!com.music.spotui.automix.AutoMix.segueActive) return true
-        segueWork?.takeIf { it.ra === ra && it.rb === rb }?.let { return it.done }
+        // The listener's own transition for the song in this list (the transition editor): its
+        // window and preset go to the plan engine, which falls back on its choice if they cannot play.
+        val edit = com.music.spotui.data.local.MixEdits.get(listUri, a.uri.toString())
+        segueWork?.takeIf { it.ra === ra && it.rb === rb && it.edit == edit }?.let { return it.done }
         val album = a.album.trim()
         val sameAlbum = com.music.spotui.automix.AutoMix.albumOrder && album.isNotEmpty() && !album.equals("<unknown>", true) && album.equals(b.album.trim(), true)
         // Its lanes must be armed before the audio chain, ahead of the player, reaches the cue.
         val chainAheadMs = exo?.let { p -> segueStages[p]?.takeIf { it.marked }?.let { (it.positionUs / 1000 - p.currentPosition).coerceAtLeast(0) } } ?: 0L
         val from = earliest + (chainAheadMs + MixPreparation.SEGUE_ARM_LEAD_MS) / 1000.0
         val listener = rate()
-        val work = SegueWork(ra, rb)
+        val work = SegueWork(ra, rb, edit)
         segueWork = work
         segueWorker.execute {
             runCatching {
@@ -909,9 +913,10 @@ object LocalPlayer {
                 // The artists' genres (the catalogue's word, read once per song) over the analyser's guess.
                 val genreA = com.music.spotui.automix.ArtistGenres.familyOf(a.uri)
                 val genreB = com.music.spotui.automix.ArtistGenres.familyOf(b.uri)
-                val d = com.music.spotui.automix.AutoMix.decide(sungA, sungB, from, sameAlbum, listener, genreA, genreB)
+                val d = com.music.spotui.automix.AutoMix.decide(sungA, sungB, from, sameAlbum, listener, genreA, genreB, edit)
                 val voices = "voices ${if (sungA.voiceKnown) "lyrics" else "estimate"}/${if (sungB.voiceKnown) "lyrics" else "estimate"}"
-                work.note = "segue ${d.level} ${d.shape ?: ""} ${d.fingerprint?.take(12) ?: ""} $voices${if (d.attempts.isEmpty()) "" else ": ${d.why}"}"
+                work.note = "segue ${d.level} ${d.shape ?: ""} ${d.fingerprint?.take(12) ?: ""} $voices" +
+                    (edit?.let { " edit ${it.preset.wire}/${it.bars}bars" } ?: "") + (if (d.attempts.isEmpty()) "" else ": ${d.why}")
                 work.plan = app.myspoti.automix.segue.SeguePolicy.timing(d)
             }.onFailure { work.note = "segue failed: $it"; work.plan = null }
             work.done = true

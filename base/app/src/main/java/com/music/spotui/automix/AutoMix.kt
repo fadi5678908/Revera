@@ -208,24 +208,55 @@ object AutoMix {
     /** The tempo gap the Orpheon planner may close when the listener asks for the narrowest range. */
     private const val ORPHEON_NARROW_TEMPO = 0.06
 
-    /** The policy's decision for two analysed songs. The listener's settings may only tighten its limits. */
+    /**
+     * The transition between two analysed songs. [edit] is the listener's own choice for this pair
+     * (the transition editor, see [com.music.spotui.data.local.MixEdits]): its window in bars and
+     * its preset are asked of the plan engine first, and the planner's own choice is the fallback
+     * when the pair cannot take that sound. A [com.music.spotui.data.local.MixEdit.Preset.CUSTOM]
+     * edit also writes its crossfader into the plan ([MixCurve]).
+     */
     fun decide(a: TrackAnalysis, b: TrackAnalysis, earliestExit: Double, sameAlbum: Boolean, listener: Float,
-               genreA: app.myspoti.automix.segue.GenreFamily? = null, genreB: app.myspoti.automix.segue.GenreFamily? = null): app.myspoti.automix.segue.SegueDecision {
+               genreA: app.myspoti.automix.segue.GenreFamily? = null, genreB: app.myspoti.automix.segue.GenreFamily? = null,
+               edit: com.music.spotui.data.local.MixEdit? = null): app.myspoti.automix.segue.SegueDecision {
         val s = settings(playbackRate = listener.toDouble())
-        val d = app.myspoti.automix.segue.SeguePolicy.decide(app.myspoti.automix.segue.SegueRequest(a, b, (earliestExit * 1e6).toLong(),
-            listenerRate = (listener * app.myspoti.automix.segue.SegueFormat.RATE_NOMINAL).toLong(),
-            // The Orpheon planner ramps both songs and keeps its own tempo limits (see OrpheonTuning): the
-            // listener's range, made for one song held at a fixed speed, only narrows it at its smallest.
-            maxRatePpm = if (orpheon && tempoRange > 0) null else ((if (orpheon) ORPHEON_NARROW_TEMPO else s.maxStretch) * 1e6).toLong(),
-            maxBars = s.maxBars, eq = djEq, harmonic = harmonic, sameAlbum = sameAlbum,
-            durationBounds = configuredDurationBounds(), genreA = genreA, genreB = genreB,
-            minBars = s.minBars, fadeSec = doubleArrayOf(6.0, 10.0, 14.0)[mixLength],
-            tuning = app.myspoti.automix.segue.SegueTuning(planner = if (orpheon) app.myspoti.automix.segue.SegueTuning.PLANNER_ORPHEON else app.myspoti.automix.segue.SegueTuning.PLANNER_COMPACT,
-                ideas = if (orpheon) ideas else 0)))
+        val editBars = edit?.bars
+        val sound = when (edit?.preset) {
+            com.music.spotui.data.local.MixEdit.Preset.FADE -> app.myspoti.automix.segue.StyleSound.PLAIN_FADE
+            com.music.spotui.data.local.MixEdit.Preset.RISE -> app.myspoti.automix.segue.StyleSound.FILTERED
+            com.music.spotui.data.local.MixEdit.Preset.ECHO -> app.myspoti.automix.segue.StyleSound.DELAY_OUT
+            com.music.spotui.data.local.MixEdit.Preset.LOOP -> app.myspoti.automix.segue.StyleSound.LOOP_OUT
+            com.music.spotui.data.local.MixEdit.Preset.CUT -> app.myspoti.automix.segue.StyleSound.GAPLESS
+            else -> null
+        }
+        fun ask(preferSound: app.myspoti.automix.segue.StyleSound?, windowBars: Int?): app.myspoti.automix.segue.SegueDecision {
+            // The editor's window, in seconds of the outgoing song (4 beats a bar).
+            val lengthSec = windowBars?.let { it * (if (a.bpm in 40.0..220.0) 240.0 / a.bpm else 2.0) }
+            val bounds = if (lengthSec != null) DurationBounds(lengthSec * 0.85, lengthSec * 1.25) else configuredDurationBounds()
+            return app.myspoti.automix.segue.SeguePolicy.decide(app.myspoti.automix.segue.SegueRequest(a, b, (earliestExit * 1e6).toLong(),
+                listenerRate = (listener * app.myspoti.automix.segue.SegueFormat.RATE_NOMINAL).toLong(),
+                // The Orpheon planner ramps both songs and keeps its own tempo limits (see OrpheonTuning): the
+                // listener's range, made for one song held at a fixed speed, only narrows it at its smallest.
+                maxRatePpm = if (orpheon && tempoRange > 0) null else ((if (orpheon) ORPHEON_NARROW_TEMPO else s.maxStretch) * 1e6).toLong(),
+                maxBars = windowBars ?: s.maxBars, eq = djEq, harmonic = harmonic, sameAlbum = sameAlbum,
+                durationBounds = bounds, genreA = genreA, genreB = genreB,
+                minBars = windowBars?.let { maxOf(1, it - 1) } ?: s.minBars, fadeSec = doubleArrayOf(6.0, 10.0, 14.0)[mixLength],
+                preferSound = preferSound,
+                tuning = app.myspoti.automix.segue.SegueTuning(planner = if (orpheon) app.myspoti.automix.segue.SegueTuning.PLANNER_ORPHEON else app.myspoti.automix.segue.SegueTuning.PLANNER_COMPACT,
+                    ideas = if (preferSound == null && windowBars == null) ideas else 0)))
+        }
+        var d = ask(sound, editBars)
+        // A style the pair cannot take (no grid for it, a lock it refuses): the window it asked for
+        // still stands, and only the sound falls back to the planner's own choice.
+        if (d.plan == null && (sound != null || editBars != null)) d = ask(null, editBars)
+        if (d.plan == null && editBars != null) d = ask(null, null)
         val plan = d.plan ?: return d
-        if (app.myspoti.automix.segue.SegueDeck.playable(plan)) return d
+        val custom = edit?.takeIf { it.preset == com.music.spotui.data.local.MixEdit.Preset.CUSTOM && it.curve != 0.5f }
+        val shaped = if (custom != null) MixCurve.reshape(plan, custom.curve) else plan
+        val out = if (shaped === plan) d else app.myspoti.automix.segue.SegueDecision(d.level, shaped, d.attempts,
+            d.score, d.swapShare, d.restoreSec, d.shape, d.style)
+        if (app.myspoti.automix.segue.SegueDeck.playable(shaped)) return out
         return app.myspoti.automix.segue.SegueDecision(app.myspoti.automix.segue.SegueLevel.NORMAL, null,
-            d.attempts + app.myspoti.automix.segue.SegueAttempt(d.level, app.myspoti.automix.segue.SegueCause.INVALID_PLAN, "the engine cannot play it"))
+            out.attempts + app.myspoti.automix.segue.SegueAttempt(out.level, app.myspoti.automix.segue.SegueCause.INVALID_PLAN, "the engine cannot play it"))
     }
 
     // ── Why a song is not mixed (for the screens) ──

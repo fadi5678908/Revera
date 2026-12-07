@@ -74,6 +74,10 @@ fun MyNavHost(
         popEnterTransition = { if (immersiveState.value) IPages.popEnter(reduceState.value)(this) else if (reduceState.value) EnterTransition.None else navPopEnter(initialState, targetState) },
         popExitTransition = { if (immersiveState.value) IPages.popExit(reduceState.value)(this) else if (reduceState.value) ExitTransition.None else navPopExit(initialState, targetState) },
     ){
+        // The transition editor of one playlist junction (see TransitionHandoff: the songs come in memory).
+        page(Routes.TransitionEditor.route){
+            com.music.spotui.ui.screens.TransitionEditorScreen(navHostController)
+        }
         page(Routes.Home.route){
             if (isImmersive()) com.music.spotui.ui.immersive.screens.ImmersiveHomeScreen(navHostController) else HomeScreen(navHostController)
         }

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- محرّر الانتقال (AutoMix): وصلة واحدة في قائمة تشغيل. -->
+<resources>
+    <string name="transition_title">الانتقال</string>
+    <string name="transition_close">إغلاق</string>
+    <string name="transition_undo">تراجع</string>
+    <string name="transition_save">حفظ</string>
+    <string name="transition_saved">حُفظ الانتقال</string>
+    <string name="transition_preview">معاينة</string>
+    <string name="transition_bars">%1$d بار</string>
+    <string name="transition_bpm">%1$d نبضة</string>
+    <string name="transition_presets">القوالب</string>
+    <string name="transition_preset_custom">مخصّص</string>
+    <string name="transition_preset_auto">تلقائي</string>
+    <string name="transition_preset_fade">تلاشٍ</string>
+    <string name="transition_preset_rise">صعود</string>
+    <string name="transition_next_song">الأغنية التالية</string>
+    <string name="transition_next_song_hint">اختر أغنية بعد هذه لتشكيل الانتقال.</string>
+</resources>

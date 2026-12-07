@@ -35,6 +35,12 @@ sealed class Routes(
     object Episodes : Routes(0, "Episodes", "episodes")
     object NewEpisodes : Routes(0, "NewEpisodes", "newepisodes")
     object Recap : Routes(0, "Recap", "recap")
+    /**
+     * The transition editor (AutoMix): a junction of one playlist, edited. No arguments: the two
+     * songs come from [com.music.spotui.ui.screens.TransitionHandoff], and a page restored without
+     * them closes itself.
+     */
+    object TransitionEditor : Routes(0, "TransitionEditor", "transition")
     /** The listening-stats pages behind the "This week" cards (Classic look). */
     object ListeningMinutes : Routes(0, "ListeningMinutes", "listeningstats/minutes")
     object ListeningTopArtists : Routes(0, "ListeningTopArtists", "listeningstats/topartists")

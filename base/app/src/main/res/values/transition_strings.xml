@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The transition editor (AutoMix): one junction of a playlist, edited. -->
+<resources>
+    <string name="transition_title">Transition</string>
+    <string name="transition_close">Close</string>
+    <string name="transition_undo">Undo</string>
+    <string name="transition_save">Save</string>
+    <string name="transition_saved">Transition saved</string>
+    <string name="transition_preview">Preview</string>
+    <string name="transition_bars">%1$d bars</string>
+    <string name="transition_bpm">%1$d BPM</string>
+    <string name="transition_presets">Presets</string>
+    <string name="transition_preset_custom">Custom</string>
+    <string name="transition_preset_auto">Auto</string>
+    <string name="transition_preset_fade">Fade</string>
+    <string name="transition_preset_rise">Rise</string>
+    <string name="transition_next_song">Next song</string>
+    <string name="transition_next_song_hint">Choose a song after this one to shape the junction.</string>
+</resources>

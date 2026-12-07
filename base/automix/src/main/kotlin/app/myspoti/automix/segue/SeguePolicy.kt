@@ -69,6 +69,12 @@ class SegueRequest(
     /** The listener's mix length for the Orpheon planner (see [OrpheonRequest.minBars]). */
     val minBars: Int? = null,
     val fadeSec: Double? = null,
+    /**
+     * The listener's own transition for this pair (the transition editor): only styles sounding
+     * like this one are kept. Null leaves the planner its whole catalogue, and a pair with none
+     * of that sound falls through the families to the plain fade.
+     */
+    val preferSound: StyleSound? = null,
 )
 
 
