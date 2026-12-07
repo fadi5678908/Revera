@@ -37,7 +37,45 @@ jobs:
       # testDebugUnitTest, the JVM modules (extensions, api-spotify, host-cdp) run test.
       # The live tests in host-cdp skip themselves without a browser to drive.
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest :host-android:testDebugUnitTest :extensions:test :api-spotify:test :host-cdp:test
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest :host-android:testDebugUnitTest :extensions:test :api-spotify:test :host-cdp:test 2>&1 | tee gradle-tests.log
+
+      # Why the job stopped, on the run's annotations: they are readable through the API, the job
+      # log is not (it redirects to blob storage).
+      - name: Why it failed
+        if: ${{ failure() }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          shown = 0
+          for f in glob.glob('**/build/test-results/**/*.xml', recursive=True):
+              try:
+                  root = ET.parse(f).getroot()
+              except Exception:
+                  continue
+              for case in root.iter('testcase'):
+                  for fail in list(case.findall('failure')) + list(case.findall('error')):
+                      if shown >= 10:
+                          raise SystemExit(0)
+                      msg = (fail.get('message') or fail.text or '').strip().replace('\n', ' ')
+                      print(f"::error::{case.get('classname')}.{case.get('name')}: {msg[:180]}")
+                      shown += 1
+          if shown:
+              raise SystemExit(0)
+          for line in open('gradle-tests.log', errors='replace'):
+              if shown >= 10:
+                  break
+              t = line.rstrip()
+              low = t.lower()
+              if low.startswith('e: ') or 'error:' in low or low.startswith('> task') and 'failed' in low or low.startswith('execution failed'):
+                  print(f"::error::{t[:200]}")
+                  shown += 1
+          if not shown:
+              print("::error::the job stopped without a compiler error or a failing test in the log")
+          PY
 
       - name: Test reports
         if: ${{ failure() }}
