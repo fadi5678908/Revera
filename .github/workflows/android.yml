@@ -92,9 +92,11 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # One ABI: the phone's own (-Pabis=arm64-v8a), so the file stays small enough to download
+      # and install from the phone itself.
       - name: Debug APK
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug -Pabis=arm64-v8a
 
       - uses: actions/upload-artifact@v7
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -115,7 +117,8 @@ jobs:
             gh release create "$tag" --title "Debug build (latest)" --prerelease \
               --notes "The debug APK of the last commit: install it on the phone to try the app. Replaced on every build."
           fi
-          gh release upload "$tag" app/build/outputs/apk/debug/*.apk --clobber
+          cp app/build/outputs/apk/debug/*.apk revera-arm64-debug.apk
+          gh release upload "$tag" revera-arm64-debug.apk --clobber
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
