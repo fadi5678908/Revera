@@ -78,6 +78,8 @@ object SessionActions {
         com.music.spotui.data.api.Api.HomeCache.clear()
         com.music.spotui.data.api.Api.LikedCache.tracks = null
         com.music.spotui.data.api.TopStats.clear()
+        // The weekly top lists the stats screen kept belong to this account too.
+        com.music.spotui.data.local.TopRankWeeks.clear()
         com.music.spotui.data.api.ProfileCache.clearSession()
         // Likes kept for later stay this account's, sent when it signs in again; the next account gets none.
         com.music.spotui.data.LibraryOutbox.signedOut()

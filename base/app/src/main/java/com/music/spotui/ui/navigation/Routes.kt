@@ -35,6 +35,10 @@ sealed class Routes(
     object Episodes : Routes(0, "Episodes", "episodes")
     object NewEpisodes : Routes(0, "NewEpisodes", "newepisodes")
     object Recap : Routes(0, "Recap", "recap")
+    /** The listening-stats pages behind the "This week" cards (Classic look). */
+    object ListeningMinutes : Routes(0, "ListeningMinutes", "listeningstats/minutes")
+    object ListeningTopArtists : Routes(0, "ListeningTopArtists", "listeningstats/topartists")
+    object ListeningTopSongs : Routes(0, "ListeningTopSongs", "listeningstats/topsongs")
     object Recent : Routes(0, "Recent", "recent")
     /** The "What's New" feed behind the bell on Home. */
     object WhatsNew : Routes(0, "WhatsNew", "whatsnew")

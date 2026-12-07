@@ -138,6 +138,10 @@ object ListenHistory {
     /** Minutes per week over the last [weeks] calendar weeks, oldest first, the current week last. */
     fun weekly(weeks: Int = 8, nowMs: Long = System.currentTimeMillis()): List<Week> = weekly(all(), weeks, nowMs)
 
+    /** The current week's first day (local midnight, epoch ms); weeks start on the locale's first day. */
+    fun weekStart(nowMs: Long = System.currentTimeMillis()): Long =
+        weekly(emptyList(), 1, nowMs).last().startMs
+
     /**
      * Groups [listens] by calendar week (weeks start on the locale's first day, in [zone]); the
      * current, unfinished week is last. Weeks without listens count 0.

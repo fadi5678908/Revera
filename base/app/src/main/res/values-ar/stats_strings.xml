@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- إحصائيات الاستماع: بطاقات "هذا الأسبوع" وصفحتا أفضل الفنانين والأغاني. -->
+<resources>
+    <string name="stats_tab_spotify">على Spotify</string>
+    <string name="stats_tab_phone">على هذا الهاتف</string>
+    <string name="stats_range_short">آخر 4 أسابيع</string>
+    <string name="stats_range_medium">آخر 6 أشهر</string>
+    <string name="stats_range_long">السنة الماضية</string>
+    <string name="stats_artists_ranked">%1$d فنانًا في استماعك</string>
+    <string name="stats_empty">لا يملك Spotify أفضل فنانين أو أغاني لهذه الفترة بعد. واصل الاستماع ثم عُد.</string>
+    <string name="stats_failed">لم يُرسل Spotify إحصائياتك.</string>
+    <string name="stats_weekly_minutes">الدقائق في الأسبوع</string>
+    <string name="stats_this_week">هذا الأسبوع: %1$d دقيقة</string>
+    <string name="stats_listening_stats">إحصائيات الاستماع</string>
+
+    <string name="stats_this_week_title">هذا الأسبوع</string>
+    <string name="stats_minutes_listened">الدقائق المستمعة</string>
+    <string name="stats_listens_week">%1$d استماع</string>
+    <string name="stats_no_minutes">لا شيء بعد هذا الأسبوع</string>
+    <string name="stats_top_artist">أفضل فنان</string>
+    <string name="stats_top_song">أفضل أغنية</string>
+    <string name="stats_top_songs_friends">أفضل الأغاني مع الأصدقاء</string>
+    <string name="stats_top_artists_friends">أفضل الفنانين مع الأصدقاء</string>
+    <string name="stats_top_artists_title">أفضل الفنانين</string>
+    <string name="stats_top_songs_title">أفضل الأغاني</string>
+    <string name="stats_new_this_week">جديد هذا الأسبوع</string>
+    <string name="stats_open_artist">افتح الفنان</string>
+    <string name="stats_play_song">تشغيل</string>
+    <string name="stats_info_title">إحصائيات الاستماع</string>
+    <string name="stats_info_body">يمتد هذا الأسبوع من يومه الأول إلى اليوم، كما يحدده تقويمك.\n\nالدقائق من كل ما شغّله Revera على هذا الهاتف: Spotify والتنزيلات والملفات المحلية. أما أفضل الفنانين والأغاني فهي ترتيب Spotify لاستماع الحساب الأخير على كل الأجهزة؛ وSpotify لا يشارك عدد مرات التشغيل ولا الدقائق. وتُظهر الأسهم أين تحرّك الفنان منذ أن حفظ التطبيق قائمة العشرة الأوائل للأسبوع الماضي.</string>
+    <string name="stats_home_detail">دقائقك وأفضل فنانيك وأغانيك هذا الأسبوع</string>
+    <string name="stats_listening_note">الدقائق محسوبة على هذا الهاتف. وأفضل الفنانين والأغاني بترتيب Spotify لاستماع الحساب الأخير.</string>
+    <string name="stats_headline_you_listened">استمعت إلى</string>
+    <string name="stats_headline_artists">%1$d فنانًا هذا الأسبوع</string>
+    <string name="stats_headline_songs">%1$d أغنية هذا الأسبوع</string>
+    <string name="stats_headline_minutes">%1$d دقيقة هذا الأسبوع</string>
+    <string name="stats_share_header">إحصائيات استماعي على Revera</string>
+    <string name="stats_share_minutes">%1$d دقيقة هذا الأسبوع</string>
+    <string name="stats_share_top_artist">أفضل فنان: %1$s</string>
+    <string name="stats_share_top_song">أفضل أغنية: %1$s</string>
+    <string name="stats_local_note">يحسب كل ما شُغّل في Revera على هذا الهاتف (Spotify والتنزيلات والملفات المحلية). ويبقى هنا ولا يُرسل إلى Spotify أبدًا.</string>
+
+    <plurals name="stats_weeks_in_top">
+        <item quantity="zero">لا أسابيع في العشرة الأوائل</item>
+        <item quantity="one">أسبوع واحد في العشرة الأوائل</item>
+        <item quantity="two">أسبوعان في العشرة الأوائل</item>
+        <item quantity="few">%1$d أسابيع في العشرة الأوائل</item>
+        <item quantity="many">%1$d أسبوعًا في العشرة الأوائل</item>
+        <item quantity="other">%1$d أسبوع في العشرة الأوائل</item>
+    </plurals>
+</resources>

@@ -29,6 +29,7 @@ object Graph {
         // The crossfade length (0 = off), in the player from the first song on.
         com.music.spotui.data.preferences.applyCrossfade(com.music.spotui.data.preferences.getCrossfadeSeconds(application))
         com.music.spotui.data.local.ListenHistory.init(application)
+        com.music.spotui.data.local.TopRankWeeks.init(application)
         // Downloaded songs (private storage), and the downloads left unfinished last time.
         // Supporter thank-yous (accent colour) before any screen draws.
         com.music.spotui.data.api.SupportReminder.init(application)

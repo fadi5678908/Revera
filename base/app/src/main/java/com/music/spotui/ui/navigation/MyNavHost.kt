@@ -139,7 +139,19 @@ fun MyNavHost(
         }
 
         page(Routes.Recap.route) {
-            if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveRecapScreen(navHostController) else com.music.spotui.ui.screens.RecapScreen(navHostController)
+            if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveRecapScreen(navHostController) else com.music.spotui.ui.screens.ListeningStatsScreen(navHostController)
+        }
+
+        // The pages behind the listening-stats cards: the phone's minutes, and the ranked
+        // artists and songs. The Immersive look keeps its single recap page.
+        page(Routes.ListeningMinutes.route) {
+            if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveRecapScreen(navHostController) else com.music.spotui.ui.screens.ListeningMinutesScreen(navHostController)
+        }
+        page(Routes.ListeningTopArtists.route) {
+            if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveRecapScreen(navHostController) else com.music.spotui.ui.screens.ListeningRankedScreen(navHostController, tracks = false)
+        }
+        page(Routes.ListeningTopSongs.route) {
+            if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveRecapScreen(navHostController) else com.music.spotui.ui.screens.ListeningRankedScreen(navHostController, tracks = true)
         }
 
         page(Routes.Friends.route) {

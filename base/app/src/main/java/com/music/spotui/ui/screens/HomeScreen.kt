@@ -544,13 +544,13 @@ private fun ProfileSheet(onOpen: (route: String) -> Unit = {}, onDismiss: () -> 
                 Text(stringResource(R.string.settings_title), color = AppText, fontSize = 16.sp)
                 Text(stringResource(R.string.settings_detail), color = AppMuted, fontSize = 12.sp)
             }
-            // In-app recap: every listen on this phone, Spotify, downloads and local files.
+            // Listening stats: this week's minutes on this phone, and the account's top artists and songs.
             androidx.compose.foundation.layout.Column(
                 Modifier.fillMaxWidth().clickable { onOpen(com.music.spotui.ui.navigation.Routes.Recap.route) }
                     .padding(horizontal = 20.dp, vertical = 10.dp),
             ) {
-                Text(stringResource(R.string.recap_title), color = AppText, fontSize = 16.sp)
-                Text(stringResource(R.string.recap_detail), color = AppMuted, fontSize = 12.sp)
+                Text(stringResource(R.string.stats_listening_stats), color = AppText, fontSize = 16.sp)
+                Text(stringResource(R.string.stats_home_detail), color = AppMuted, fontSize = 12.sp)
             }
             // The account's own listening history, as Spotify keeps it: it belongs beside the
             // recap (the local counter) because both answer "what did I listen to".

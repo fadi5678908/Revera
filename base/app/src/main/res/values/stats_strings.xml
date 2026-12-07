@@ -21,4 +21,37 @@
     <string name="artist_top_short">Your #%1$d artist of the past 4 weeks</string>
     <string name="artist_top_medium">Your #%1$d artist of the past 6 months</string>
     <string name="artist_top_long">Your #%1$d artist of the past year</string>
+
+    <!-- "This week": the cards of the listening-stats screen, as the official app lays them out. -->
+    <string name="stats_this_week_title">This week</string>
+    <string name="stats_minutes_listened">Minutes listened</string>
+    <string name="stats_listens_week">%1$d listens</string>
+    <string name="stats_no_minutes">Nothing yet this week</string>
+    <string name="stats_top_artist">Top artist</string>
+    <string name="stats_top_song">Top song</string>
+    <string name="stats_top_songs_friends">Top songs with friends</string>
+    <string name="stats_top_artists_friends">Top artists with friends</string>
+    <string name="stats_top_artists_title">Top artists</string>
+    <string name="stats_top_songs_title">Top songs</string>
+    <string name="stats_new_this_week">New this week</string>
+    <string name="stats_open_artist">Open artist</string>
+    <string name="stats_play_song">Play</string>
+    <string name="stats_info_title">Listening stats</string>
+    <string name="stats_info_body">This week runs from its first day to today, as your calendar sets it.\n\nMinutes come from everything Revera played on this phone: Spotify, downloads and local files. Top artists and songs are the ranking Spotify sends for the account\'s recent listening, on every device; Spotify shares no play counts or minutes. The arrows show where an artist moved since the app last kept last week\'s top 10.</string>
+    <string name="stats_home_detail">Your minutes, top artists and songs this week</string>
+    <string name="stats_listening_note">Minutes counted on this phone. Top artists and songs ranked by Spotify for the account\'s recent listening.</string>
+    <string name="stats_headline_you_listened">You listened to</string>
+    <string name="stats_headline_artists">%1$d artists this week</string>
+    <string name="stats_headline_songs">%1$d songs this week</string>
+    <string name="stats_headline_minutes">%1$d minutes this week</string>
+    <string name="stats_share_header">My listening stats on Revera</string>
+    <string name="stats_share_minutes">%1$d minutes this week</string>
+    <string name="stats_share_top_artist">Top artist: %1$s</string>
+    <string name="stats_share_top_song">Top song: %1$s</string>
+    <string name="stats_local_note">Counts everything played in Revera on this phone (Spotify, downloads, local files). It stays here and is never sent to Spotify.</string>
+
+    <plurals name="stats_weeks_in_top">
+        <item quantity="one">%1$d week in top 10</item>
+        <item quantity="other">%1$d weeks in top 10</item>
+    </plurals>
 </resources>
