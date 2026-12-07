@@ -250,15 +250,8 @@ object AutoMix {
         if (d.plan == null && (sound != null || editBars != null)) d = ask(null, editBars)
         if (d.plan == null && editBars != null) d = ask(null, null)
         val plan = d.plan ?: return d
-        // The listener's own start and end of the two songs, when the editor moved them.
-        val windowed = if (edit != null && edit.windowSet) {
-            app.myspoti.automix.MixWindow.apply(
-                plan, edit.aIn, edit.aOut, edit.bIn, edit.bOut,
-                durationA = a.duration, durationB = b.duration, entryFloor = b.contentStart,
-            )
-        } else plan
         val custom = edit?.takeIf { it.preset == com.music.spotui.data.local.MixEdit.Preset.CUSTOM && it.curve != 0.5f }
-        val shaped = if (custom != null) app.myspoti.automix.MixCurve.reshape(windowed, custom.curve) else windowed
+        val shaped = if (custom != null) app.myspoti.automix.MixCurve.reshape(plan, custom.curve) else plan
         val out = if (shaped === plan) d else app.myspoti.automix.segue.SegueDecision(d.level, shaped, d.attempts,
             d.score, d.swapShare, d.restoreSec, d.shape, d.style)
         if (app.myspoti.automix.segue.SegueDeck.playable(shaped)) return out
