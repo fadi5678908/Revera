@@ -24,6 +24,16 @@
     <string name="transition_part_whole">الأغنية كاملة</string>
     <string name="transition_crossfader">منحنى المزج</string>
 
+    <!-- ما ستفعله النقطتان، ولماذا قد لا يمزج المشغّل هذا الزوج. -->
+    <string name="transition_plan_line">المزج: آخر %1$d بار — يبدأ %2$s وينتهي %3$s · تدخل الثانية من %4$s</string>
+    <string name="transition_why_off">المزج التلقائي متوقف: الإعدادات ← الانتقالات.</string>
+    <string name="transition_why_spotify">الأغنية الآن تُشغَّل من Spotify، ولا يملك التطبيق صوتها ليمزجه؛ نزّل الأغنيتين أو استخدم ملفات محلية ليُسمع الانتقال.</string>
+    <string name="transition_why_cast">الصوت على جهاز Cast: يُمزج هناك لا هنا.</string>
+    <string name="transition_why_album">«إبقاء الألبومات كاملة» مفعّل، والأغنيتان من ألبوم واحد.</string>
+    <string name="transition_why_podcast">الحلقات والكتب الصوتية لا تُمزج: «مزج البودكاست» متوقف.</string>
+    <string name="transition_why_mobile">لا تحليل على بيانات الهاتف: الخيار متوقف أو موفّر البيانات مفعّل.</string>
+    <string name="transition_why_frugal">توفير الطاقة: التحليل مؤجّل حتى يزول.</string>
+    <string name="transition_why_unanalysed">لم يكتمل تحليل الأغنيتين: سيُمزجان بعد التحليل.</string>
     <!-- أنيميشن تبدّل الأغنية، في الإعدادات › الانتقالات. -->
     <string name="settings_cover_motion_title">أنيميشن الانتقال</string>
     <string name="settings_cover_motion_detail">كيف يتغيّر الغلاف عند بدء الأغنية التالية، زيادةً على الصوت المختار أعلاه.</string>

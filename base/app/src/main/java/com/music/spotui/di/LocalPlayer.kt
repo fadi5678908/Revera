@@ -844,7 +844,7 @@ object LocalPlayer {
             val earliest = (p.currentPosition + RUN_UP_MS + startLead + 500) / 1000.0
             if (!segueDecided(a, b, ra, rb, earliest)) return null
             // A start that went by while the plan was being made is cancelled, not played late.
-            val plan = choosePlan(ra, rb, earliest)?.takeUnless { c ->
+            val plan = choosePlan(ra, rb, earliest, com.music.spotui.data.local.MixEdits.get(listUri, a.uri.toString()))?.takeUnless { c ->
                 com.music.spotui.automix.AutoMix.orpheon && c.segue?.let { s -> app.myspoti.automix.segue.SeguePolicy.cueMissed(s, p.currentPosition * 1000) } == true
             }
             if (plan == null) {
@@ -963,16 +963,23 @@ object LocalPlayer {
     }
 
     /** The plan for two analysed songs, once [segueDecided]. With the data plans on, null means the policy chose plain playback. */
-    private fun choosePlan(ra: app.myspoti.automix.TrackAnalysis, rb: app.myspoti.automix.TrackAnalysis, earliest: Double): app.myspoti.automix.MixPlan? {
-        if (!com.music.spotui.automix.AutoMix.segueActive) return com.music.spotui.automix.AutoMix.planAfter(ra, rb, earliest)
-        val work = segueWork ?: return null
-        segueWork = null
-        com.music.spotui.automix.AutoMix.journal(work.note)
-        val plan = work.plan ?: return null
+    private fun choosePlan(
+        ra: app.myspoti.automix.TrackAnalysis,
+        rb: app.myspoti.automix.TrackAnalysis,
+        earliest: Double,
+        edit: com.music.spotui.data.local.MixEdit?,
+    ): app.myspoti.automix.MixPlan? {
+        val plan = if (!com.music.spotui.automix.AutoMix.segueActive) {
+            com.music.spotui.automix.AutoMix.planAfter(ra, rb, earliest) ?: return null
+        } else {
+            val work = segueWork ?: return null
+            segueWork = null
+            com.music.spotui.automix.AutoMix.journal(work.note)
+            work.plan ?: return null
+        }
         // The listener's own start and end of the two songs (the transition editor), when they moved
         // them: the mix ends where the outgoing song's part does and the incoming one starts where
         // its part does. A plan the engine cannot then play is left as the planner timed it.
-        val edit = work.edit
         if (edit == null || !edit.windowSet) return plan
         val windowed = app.myspoti.automix.MixWindow.apply(
             plan, edit.aIn, edit.aOut, edit.bIn, edit.bOut,

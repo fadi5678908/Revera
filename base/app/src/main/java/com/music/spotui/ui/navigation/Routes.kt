@@ -57,6 +57,13 @@ sealed class Routes(
     object Profile : Routes(0, "Profile", "profile")
 }
 
+/**
+ * The routes that fill the screen: the bottom chrome (the tabs, the mini player, the side rail, the
+ * immersive bar) steps aside for them so nothing of it covers the page's own foot.
+ */
+fun isFullScreenRoute(route: String?): Boolean =
+    route == Routes.Player.route || route == Routes.Queue.route || route == Routes.TransitionEditor.route
+
 /** A Spotify user's profile, by user id (the part after spotify:user:). */
 fun profileRoute(userId: String, name: String = ""): String =
     "${Routes.Profile.route}/${android.net.Uri.encode(userId)}?name=${android.net.Uri.encode(name)}"

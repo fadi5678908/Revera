@@ -24,6 +24,16 @@
     <string name="transition_part_whole">Whole song</string>
     <string name="transition_crossfader">Crossfader</string>
 
+    <!-- What the two points will do, and why the player may not mix this pair. -->
+    <string name="transition_plan_line">Mix: the last %1$d bars — starts %2$s, ends %3$s · the second song comes in at %4$s</string>
+    <string name="transition_why_off">AutoMix is off: Settings › Transitions.</string>
+    <string name="transition_why_spotify">The song now plays from Spotify, whose audio the app does not have to mix; download the two songs or use local files to hear the transition.</string>
+    <string name="transition_why_cast">The sound is on a Cast device: it is mixed there, not here.</string>
+    <string name="transition_why_album">"Keep albums whole" is on and these two songs share an album.</string>
+    <string name="transition_why_podcast">Episodes and audiobooks are not mixed: "Mix podcasts" is off.</string>
+    <string name="transition_why_mobile">No analysis on mobile data: "Analyze on mobile data" is off, or the data saver is on.</string>
+    <string name="transition_why_frugal">Saving energy: the analysis waits.</string>
+    <string name="transition_why_unanalysed">The two songs are not analysed yet: AutoMix mixes them once they are.</string>
     <!-- The animation of a song change, in Settings › Transitions. -->
     <string name="settings_cover_motion_title">Transition animation</string>
     <string name="settings_cover_motion_detail">How the cover changes when the next song starts, on top of the sound chosen above.</string>

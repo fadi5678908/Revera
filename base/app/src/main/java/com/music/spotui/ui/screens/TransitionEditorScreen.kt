@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -205,7 +206,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
                 onPickBars = { change(edit.copy(bars = it)) },
                 pillText = if (previewing) guessLine(a.title) else stringResource(R.string.transition_preview),
             )
-            Spacer(Modifier.height(2.dp))
+            Spacer(Modifier.height(24.dp))
             if (b != null) {
                 SongSection(
                     song = b,
@@ -218,6 +219,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
             } else {
                 UnknownNextRow()
             }
+            MixStatusLine(edit = edit, bpmA = bpmA, a = a, b = b)
             Spacer(Modifier.height(10.dp))
             if (edit.preset == MixEdit.Preset.CUSTOM) {
                 CrossfaderCard(curve = edit.curve, onCurve = { edit = edit.copy(curve = it) })
@@ -479,11 +481,11 @@ private fun KeyBadge(key: Pair<Int, Boolean>) {
 }
 
 /**
- * The window between the two songs: the outgoing song's last bars on the left, the incoming one's
- * first bars on the right, in two bands (the whole sound above, the bass and the top end below).
- * Over them, in the middle, the window the mix runs for — its two edges in cyan — the crossfader's
- * two lines crossing inside it, and the playhead. The length chip and the play pill float inside
- * the window, as the official page floats them.
+ * The window between the two songs, drawn as the official page draws it: the outgoing song's
+ * levels rising from the floor and the incoming one's hanging from the ceiling, a cream lane of
+ * the middle band between them, the window's two cyan boxes, the crossfader's lines crossing
+ * inside it and the playhead where the preview is. The play pill floats in the middle and the
+ * length chip straddles the panel's foot.
  */
 @Composable
 private fun WaveWindow(
@@ -501,153 +503,201 @@ private fun WaveWindow(
     val half = (0.10f + 0.34f * (edit.bars / 16f)).coerceIn(0.12f, 0.44f)
     val left = 0.5f - half
     val right = 0.5f + half
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .height(252.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(CanvasFill)
-            // Dragging scrubs the window; the pill plays it through on its own.
-            .pointerInput(left, right) {
-                detectTapGestures { p ->
-                    val f = (p.x / size.width.toFloat() - left) / (right - left)
-                    onScrub(f.coerceIn(0f, 1f))
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(258.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(CanvasFill)
+                // Dragging scrubs the window; the pill plays it through on its own.
+                .pointerInput(left, right) {
+                    detectTapGestures { p ->
+                        val f = (p.x / size.width.toFloat() - left) / (right - left)
+                        onScrub(f.coerceIn(0f, 1f))
+                    }
                 }
-            }
-            .pointerInput(left, right) {
-                detectDragGestures { change, _ ->
-                    val f = (change.position.x / size.width.toFloat() - left) / (right - left)
-                    onScrub(f.coerceIn(0f, 1f))
-                }
-            },
-    ) {
-        Canvas(Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val mid = w / 2f
-            val bandTop = 12.dp.toPx()
-            val gap = 10.dp.toPx()
-            val band1H = h * 0.44f
-            val band2Top = bandTop + band1H + gap
-            val band2H = (h - band2Top - 14.dp.toPx()).coerceAtLeast(20.dp.toPx())
+                .pointerInput(left, right) {
+                    detectDragGestures { change, _ ->
+                        val f = (change.position.x / size.width.toFloat() - left) / (right - left)
+                        onScrub(f.coerceIn(0f, 1f))
+                    }
+                },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val gap = 9.dp.toPx()
+                val top = 12.dp.toPx()
+                val bandH = h * 0.33f
+                val creamTop = top + bandH + gap
+                val creamH = h * 0.11f
+                val lowTop = creamTop + creamH + gap
+                val lowH = (h - lowTop - 12.dp.toPx()).coerceAtLeast(24.dp.toPx())
 
-            val mainA = barsOf(analysisA?.barDb, seed, tail = true)
-            val lowA = barsOf(analysisA?.barLowDb, seed + "l", tail = true)
-            val mainB = barsOf(analysisB?.barDb, seed + "b")
-            val lowB = barsOf(analysisB?.barLowDb, seed + "bl")
+                val barsA = barsOf(analysisA?.barDb, seed, tail = true)
+                val barsB = barsOf(analysisB?.barDb, seed + "b")
+                val lowA = barsOf(analysisA?.barLowDb, seed + "l", tail = true)
+                val lowB = barsOf(analysisB?.barLowDb, seed + "bl")
+                val centre = barsOf(analysisA?.barCentre, seed + "c", tail = true)
 
-            // One band: the outgoing song on the left half, the incoming one on the right, each
-            // bar hung from the band's floor. A faint rule every bar behind them.
-            fun band(top: Float, height: Float, valuesA: FloatArray, valuesB: FloatArray, colorA: Color, colorB: Color) {
-                var x = 0f
-                while (x <= w) {
-                    drawLine(GridLine, Offset(x, top - gap / 2f), Offset(x, top + height), strokeWidth = 1f)
-                    x += (w / 32f).coerceAtLeast(1f)
-                }
-                fun bars(from: Float, to: Float, values: FloatArray, color: Color) {
-                    val step = (to - from) / values.size
+                // The bars of one band: [color] from the lane's floor, [up] hanging from its ceiling.
+                fun bars(values: FloatArray, top: Float, height: Float, color: Color, fromCeiling: Boolean) {
+                    val step = w / values.size
                     values.forEachIndexed { i, db ->
-                        val amp = ((db + 50f) / 44f).coerceIn(0.04f, 1f) * height
-                        val bw = (step * 0.58f).coerceAtLeast(1.2f)
+                        val amp = height * ((db + 50f) / 44f).coerceIn(0.04f, 1f)
+                        val bw = (step * 0.62f).coerceAtLeast(1.3f)
+                        val y = if (fromCeiling) top else top + height - amp
                         drawRoundRect(
                             color = color,
-                            topLeft = Offset(from + i * step + (step - bw) / 2f, top + height - amp),
+                            topLeft = Offset(i * step + (step - bw) / 2f, y),
                             size = Size(bw, amp),
                             cornerRadius = CornerRadius(1.2f * density),
                         )
                     }
                 }
-                bars(0f, mid, valuesA, colorA)
-                bars(mid, w, valuesB, colorB)
-            }
 
-            band(bandTop, band1H, mainA, mainB, Blue, Orange)
-            band(band2Top, band2H, lowA, lowB, Orange.copy(alpha = 0.55f), Blue.copy(alpha = 0.85f))
-
-            // The window the mix runs for: a soft wash and its two cyan edges.
-            val l = w * left
-            val r = w * right
-            drawRoundRect(
-                color = Selection.copy(alpha = 0.07f),
-                topLeft = Offset(l, 4.dp.toPx()),
-                size = Size(r - l, h - 8.dp.toPx()),
-                cornerRadius = CornerRadius(12.dp.toPx()),
-            )
-            drawRoundRect(
-                color = Selection,
-                topLeft = Offset(l, 4.dp.toPx()),
-                size = Size(r - l, h - 8.dp.toPx()),
-                cornerRadius = CornerRadius(12.dp.toPx()),
-                style = Stroke(width = 1.6.dp.toPx()),
-            )
-
-            // The crossfader: the outgoing line falling, the incoming one rising, crossing on the way.
-            val steps = 36
-            fun curve(y0: (Float) -> Float, y1: (Float) -> Float, color: Color, invert: Boolean) {
-                val path = Path()
-                for (i in 0..steps) {
-                    val t = i.toFloat() / steps
-                    val x = l + (r - l) * t
-                    val ease = if (invert) sin(PI / 2 * t).toFloat() else cos(PI / 2 * t).toFloat()
-                    val y = y0(t) + (y1(t) - y0(t)) * ease
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                // A faint rule for every bar behind the two bands.
+                var gx = 0f
+                while (gx <= w) {
+                    drawLine(GridLine, Offset(gx, top), Offset(gx, lowTop + lowH), strokeWidth = 1f)
+                    gx += (w / 32f).coerceAtLeast(1f)
                 }
-                drawPath(path, color, style = Stroke(width = 1.8.dp.toPx()))
-            }
-            val topY = { h * 0.26f }
-            val bottomY = { h * 0.90f }
-            when (edit.preset) {
-                MixEdit.Preset.RISE -> {
-                    curve({ bottomY() }, { topY() }, RiseYellow, invert = true)
-                    curve({ topY() }, { bottomY() }, Color.White.copy(alpha = 0.75f), invert = false)
-                }
-                MixEdit.Preset.FADE -> {
-                    drawLine(FadePink, Offset(l, h * 0.5f), Offset(r, h * 0.5f), strokeWidth = 1.8.dp.toPx())
-                    curve({ bottomY() }, { topY() }, Cream, invert = true)
-                }
-                else -> {
-                    curve({ topY() }, { bottomY() }, Color.White.copy(alpha = 0.85f), invert = false)
-                    curve({ bottomY() }, { topY() }, Cream.copy(alpha = 0.9f), invert = true)
-                }
-            }
 
-            // The playhead: where the preview would be playing.
-            val px = l + (r - l) * scrub.coerceIn(0f, 1f)
-            drawLine(PlayheadGreen, Offset(px, 4.dp.toPx()), Offset(px, h - 4.dp.toPx()), strokeWidth = 2.4.dp.toPx())
-            drawCircle(PlayheadGreen, radius = 3.5.dp.toPx(), center = Offset(px, h * 0.5f))
-        }
+                bars(barsA, top, bandH, Orange, fromCeiling = false)
+                bars(barsB, top, bandH, Blue.copy(alpha = 0.85f), fromCeiling = true)
+                // The cream lane of the middle band, as the official page's brightest strip.
+                drawRoundRect(
+                    color = Cream.copy(alpha = 0.14f),
+                    topLeft = Offset(0f, creamTop),
+                    size = Size(w, creamH),
+                    cornerRadius = CornerRadius(3.dp.toPx()),
+                )
+                bars(centre, creamTop + creamH * 0.15f, creamH * 0.85f, Cream.copy(alpha = 0.9f), fromCeiling = false)
+                bars(lowA, lowTop, lowH, Orange.copy(alpha = 0.75f), fromCeiling = false)
+                bars(lowB, lowTop, lowH, Blue, fromCeiling = true)
 
-        // The play pill, over the middle of the window as the official page floats it.
-        Surface(
-            color = Color(0xFFF4F4F4),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.align(Alignment.Center).clickable { onTogglePreview() },
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                Box(
-                    Modifier.size(15.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF1A1A1A)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (previewing) Box(Modifier.size(6.dp).background(Color.White))
-                    else Canvas(Modifier.size(6.dp)) {
-                        val p = Path().apply {
-                            moveTo(0f, 0f); lineTo(size.width, size.height / 2f); lineTo(0f, size.height); close()
-                        }
-                        drawPath(p, Color.White)
+                // The window: a cyan box over each band, as the page marks it.
+                val l = w * left
+                val r = w * right
+                fun boxOn(y: Float, height: Float) {
+                    drawRoundRect(
+                        color = Selection.copy(alpha = 0.10f),
+                        topLeft = Offset(l, y),
+                        size = Size(r - l, height),
+                        cornerRadius = CornerRadius(6.dp.toPx()),
+                    )
+                    drawRoundRect(
+                        color = Selection,
+                        topLeft = Offset(l, y),
+                        size = Size(r - l, height),
+                        cornerRadius = CornerRadius(6.dp.toPx()),
+                        style = Stroke(width = 1.8.dp.toPx()),
+                    )
+                }
+                boxOn(top - 3.dp.toPx(), bandH + 6.dp.toPx())
+                boxOn(lowTop - 3.dp.toPx(), lowH + 6.dp.toPx())
+
+                // The crossfader: the outgoing line falling, the incoming one rising.
+                fun line(y0: Float, y1: Float, color: Color, width: Float, ease: Boolean) {
+                    val path = Path()
+                    for (i in 0..40) {
+                        val t = i.toFloat() / 40f
+                        val x = l + (r - l) * t
+                        val f = if (ease) sin(PI / 2 * t).toFloat() else t
+                        val y = y0 + (y1 - y0) * f
+                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
                     }
+                    drawPath(path, color, style = Stroke(width = width))
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(pillText, color = Color(0xFF1A1A1A), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                line(top + 4.dp.toPx(), lowTop + lowH - 6.dp.toPx(), Cream, 2.dp.toPx(), ease = true)
+                line(top + bandH * 0.35f, creamTop + creamH, Color.White.copy(alpha = 0.85f), 1.7.dp.toPx(), ease = false)
+                line(lowTop + lowH, top + bandH * 0.15f, RiseYellow, 1.7.dp.toPx(), ease = false)
+                drawLine(
+                    FadePink, Offset(l, creamTop + creamH * 0.5f), Offset(r, creamTop + creamH * 0.5f),
+                    strokeWidth = 1.7.dp.toPx(),
+                )
+
+                // The playhead, at the window's start (where the preview is), with its handle above.
+                val px = l + (r - l) * scrub.coerceIn(0f, 1f)
+                drawLine(PlayheadGreen, Offset(px, 4.dp.toPx()), Offset(px, h - 6.dp.toPx()), strokeWidth = 2.6.dp.toPx())
+                drawCircle(PlayheadGreen, radius = 4.dp.toPx(), center = Offset(px, 12.dp.toPx()))
+            }
+
+            // The play pill, over the middle of the window as the official page floats it.
+            Surface(
+                color = Color(0xFFF4F4F4),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.align(Alignment.Center).clickable { onTogglePreview() },
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    Box(
+                        Modifier.size(15.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF1A1A1A)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (previewing) Box(Modifier.size(6.dp).background(Color.White))
+                        else Canvas(Modifier.size(6.dp)) {
+                            val p = Path().apply {
+                                moveTo(0f, 0f); lineTo(size.width, size.height / 2f); lineTo(0f, size.height); close()
+                            }
+                            drawPath(p, Color.White)
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(pillText, color = Color(0xFF1A1A1A), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
             }
         }
 
-        // The length chip, on the window's floor.
-        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) {
+        // The length chip, on the panel's foot: half of it over the bars, half of it below them.
+        Box(Modifier.align(Alignment.BottomCenter).offset(y = 16.dp)) {
             BarsChip(bars = edit.bars, onPick = onPickBars)
+        }
+    }
+}
+
+/**
+ * What the two points will do, in words — the plan the page will ask for, and why the player may
+ * not mix this pair at all (the app only mixes audio it has: a stream still on Spotify, a phone
+ * saving data on a mobile network, a song its analyser has not reached…).
+ */
+@Composable
+private fun MixStatusLine(edit: MixEdit, bpmA: Int?, a: SongsModel, b: SongsModel?) {
+    val why = com.music.spotui.automix.AutoMix.whyNot()
+    val bars = edit.bars
+    // Four beats a bar, as AutoMix asks the planner for the window.
+    val barSec = if (bpmA != null) 240.0 / bpmA else 2.0
+    val lengthSec = bars * barSec
+    val durA = a.durationMs / 1000.0
+    val durB = (b?.durationMs ?: 0) / 1000.0
+    val endA = (durA * edit.aOut)
+    val startMix = (endA - lengthSec).coerceAtLeast(durA * edit.aIn).coerceAtLeast(0.0)
+    val startB = (durB * edit.bIn).coerceAtLeast(0.0)
+    val planText = if (durA > 0) {
+        stringResource(
+            R.string.transition_plan_line, bars, clockLabel(startMix), clockLabel(endA),
+            if (durB > 0) clockLabel(startB) else "--:--",
+        )
+    } else null
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+        if (planText != null) Text(planText, color = Color(0xFFBFBFBF), fontSize = 11.sp)
+        val whyText = when (why) {
+            null -> null
+            com.music.spotui.automix.AutoMix.Reason.Off -> stringResource(R.string.transition_why_off)
+            com.music.spotui.automix.AutoMix.Reason.SpotifyStream -> stringResource(R.string.transition_why_spotify)
+            com.music.spotui.automix.AutoMix.Reason.Cast -> stringResource(R.string.transition_why_cast)
+            com.music.spotui.automix.AutoMix.Reason.Album -> stringResource(R.string.transition_why_album)
+            com.music.spotui.automix.AutoMix.Reason.Podcast -> stringResource(R.string.transition_why_podcast)
+            com.music.spotui.automix.AutoMix.Reason.MobileData -> stringResource(R.string.transition_why_mobile)
+            com.music.spotui.automix.AutoMix.Reason.Frugal -> stringResource(R.string.transition_why_frugal)
+            com.music.spotui.automix.AutoMix.Reason.NotAnalyzed -> stringResource(R.string.transition_why_unanalysed)
+        }
+        if (whyText != null) {
+            Spacer(Modifier.height(3.dp))
+            Text(whyText, color = Color(0xFFF0C24A), fontSize = 11.sp)
         }
     }
 }
@@ -799,6 +849,12 @@ private fun barsOf(bars: FloatArray?, seed: String, tail: Boolean = false): Floa
 private fun guessLine(title: String): String = if (title.length > 18) title.take(17).trimEnd() + "…" else title
 
 private fun pct(f: Float): String = (f * 100f).roundToInt().toString()
+
+/** Seconds since the start of a song, as m:ss. */
+private fun clockLabel(seconds: Double): String {
+    val total = seconds.coerceAtLeast(0.0).toInt()
+    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+}
 
 /** Where a share of a song falls, as m:ss. */
 private fun timeLabel(durationMs: Int, frac: Float): String {
