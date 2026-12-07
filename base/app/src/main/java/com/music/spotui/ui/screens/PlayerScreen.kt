@@ -1684,6 +1684,8 @@ fun PlayerOptionsSheet(
         onDismiss = onDismiss,
         nowPlaying = true,
         onOpenQueue = onOpenQueue,
+        // The list this song is playing from: its transition can be edited from here too.
+        listUri = com.music.spotui.di.LocalPlayer.contextUri,
     )
 }
 

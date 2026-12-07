@@ -1024,6 +1024,8 @@ fun ImmersivePlayer(
             nowPlaying = true,
             onOpenQueue = { panel = Panel.QUEUE },
             lyricsOpen = lyricsOpen,
+            // The list this song is playing from: its transition can be edited from here too.
+            listUri = com.music.spotui.di.LocalPlayer.contextUri,
         )
     }
 }
