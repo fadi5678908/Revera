@@ -95,7 +95,7 @@ internal fun WeeklyMinutesChart(modifier: Modifier = Modifier) {
                         Modifier.fillMaxWidth()
                             .height((96f * week.minutes / max).coerceAtLeast(2f).dp)
                             .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                            .background(if (i == w.lastIndex) AppAccent else tone(0xFF535353)),
+                            .background(if (i == w.lastIndex) AppAccent else Color(0xFF535353)),
                     )
                 }
             }

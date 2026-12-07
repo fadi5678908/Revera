@@ -213,7 +213,7 @@ object AutoMix {
      * (the transition editor, see [com.music.spotui.data.local.MixEdits]): its window in bars and
      * its preset are asked of the plan engine first, and the planner's own choice is the fallback
      * when the pair cannot take that sound. A [com.music.spotui.data.local.MixEdit.Preset.CUSTOM]
-     * edit also writes its crossfader into the plan ([MixCurve]).
+     * edit also writes its crossfader into the plan ([app.myspoti.automix.MixCurve]).
      */
     fun decide(a: TrackAnalysis, b: TrackAnalysis, earliestExit: Double, sameAlbum: Boolean, listener: Float,
                genreA: app.myspoti.automix.segue.GenreFamily? = null, genreB: app.myspoti.automix.segue.GenreFamily? = null,
@@ -251,7 +251,7 @@ object AutoMix {
         if (d.plan == null && editBars != null) d = ask(null, null)
         val plan = d.plan ?: return d
         val custom = edit?.takeIf { it.preset == com.music.spotui.data.local.MixEdit.Preset.CUSTOM && it.curve != 0.5f }
-        val shaped = if (custom != null) MixCurve.reshape(plan, custom.curve) else plan
+        val shaped = if (custom != null) app.myspoti.automix.MixCurve.reshape(plan, custom.curve) else plan
         val out = if (shaped === plan) d else app.myspoti.automix.segue.SegueDecision(d.level, shaped, d.attempts,
             d.score, d.swapShare, d.restoreSec, d.shape, d.style)
         if (app.myspoti.automix.segue.SegueDeck.playable(shaped)) return out

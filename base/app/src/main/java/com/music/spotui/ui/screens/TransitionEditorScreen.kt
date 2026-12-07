@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
+import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.data.local.MixEdit
@@ -151,8 +152,8 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
     val analysisB by rememberAnalysis(b?.url)
     val bpmA = analysisA?.bpm?.roundToInt()?.takeIf { it in 40..220 }
     val bpmB = analysisB?.bpm?.roundToInt()?.takeIf { it in 40..220 }
-    val keyA = analysisA?.key?.takeIf { it >= 0 }?.let { com.music.spotui.automix.MixPlanner.camelot(it) }
-    val keyB = analysisB?.key?.takeIf { it >= 0 }?.let { com.music.spotui.automix.MixPlanner.camelot(it) }
+    val keyA = analysisA?.key?.takeIf { it >= 0 }?.let { app.myspoti.automix.MixPlanner.camelot(it) }
+    val keyB = analysisB?.key?.takeIf { it >= 0 }?.let { app.myspoti.automix.MixPlanner.camelot(it) }
 
     Column(Modifier.fillMaxSize().background(Page).systemBarsPadding().navigationBarsPadding()) {
         // ── Close · undo · save ──
@@ -240,6 +241,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
 }
 
 /** A song of the junction: cover, name, artist, tempo, key and length, as the official page lists it. */
+@OptIn(ExperimentalGlideComposeApi::class)
 @Composable
 private fun SongRow(song: SongsModel, bpm: Int?, key: Pair<Int, Boolean>?) {
     Row(
