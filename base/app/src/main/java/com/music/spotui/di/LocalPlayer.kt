@@ -1041,7 +1041,7 @@ object LocalPlayer {
         if (!segueDecided(trackA, trackB, a, b, earliest)) return
         // Once per completed analysis pair, including pairs with no future musical cue.
         planned = Planned(p.currentMediaItemIndex, nextId, run.plan, a, b)
-        val plan = choosePlan(a, b, earliest)
+        val plan = choosePlan(a, b, earliest, com.music.spotui.data.local.MixEdits.get(listUri, trackA.uri.toString()))
         if (plan == null) {
             // The policy says no effect: the prepared fade goes too.
             if (com.music.spotui.automix.AutoMix.segueActive) { noMixFor = a to b; cancelMix("no mix for this pair", again = true) }
