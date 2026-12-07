@@ -26,12 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.SettingsBackupRestore
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -44,13 +43,17 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -68,8 +71,8 @@ import com.music.spotui.data.local.MixEdits
 import app.myspoti.engine.R
 import kotlinx.coroutines.delay
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -92,23 +95,30 @@ object TransitionHandoff {
 }
 
 private val Page = Color(0xFF121212)
-private val Card = Color(0xFF1A1A1A)
-private val CanvasFill = Color(0xFF0D0D0D)
-private val Muted = Color(0xFFA8A8A8)
-private val Orange = Color(0xFFFF8A3D)
-private val Blue = Color(0xFF3D9BFF)
-private val Cream = Color(0xFFF1E2C6)
-private val GridCyan = Color(0xFF19E0CD)
-private val GridYellow = Color(0xFFFFD54A)
-private val GridPink = Color(0xFFFF5C8A)
+private val Card = Color(0xFF1E1E1E)
+private val CanvasFill = Color(0xFF151515)
+private val Muted = Color(0xFFA9A9A9)
+private val Orange = Color(0xFFC9773A)
+private val Blue = Color(0xFF2F5FD0)
+private val Cream = Color(0xFFEFE0C4)
+private val GridLine = Color(0xFF262626)
 private val Selection = Color(0xFF35DFC6)
 private val PlayheadGreen = Color(0xFF3BE477)
+private val RiseYellow = Color(0xFFF0C24A)
+private val FadePink = Color(0xFFF05C8A)
 private val KeyPink = Color(0xFFD8448C)
+private val SaveGreen = Color(0xFF1ED760)
 
 /**
  * The transition editor: the two songs of one junction of a playlist, their waveforms, the window
- * the mix runs for and the preset that plays it. It writes one [MixEdit] under the list it was
- * opened from, which the planner reads before it decides (see [com.music.spotui.automix.AutoMix.decide]).
+ * the mix runs for, where each song's part begins and ends, and the preset that plays it. It
+ * writes one [MixEdit] under the list it was opened from, which the planner reads before it
+ * decides (see [com.music.spotui.automix.AutoMix.decide]).
+ *
+ * The page is laid out the way the official one is: the outgoing song, the window between it and
+ * the next one, the next song, then the presets along the bottom. Every block has its own room —
+ * nothing is drawn over anything else — except the two things the official page floats as well:
+ * the play pill and the length chip, inside the window.
  */
 @Composable
 fun TransitionEditorScreen(navController: NavHostController) {
@@ -156,49 +166,35 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
     val keyB = analysisB?.key?.takeIf { it >= 0 }?.let { app.myspoti.automix.MixPlanner.camelot(it) }
 
     Column(Modifier.fillMaxSize().background(Page).systemBarsPadding().navigationBarsPadding()) {
-        // ── Close · undo · save ──
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 12.dp),
-        ) {
-            IconButton(onClick = { navController.popBackStack() }) {
-                Icon(Icons.Outlined.Close, contentDescription = stringResource(R.string.transition_close), tint = Color.White)
-            }
-            Spacer(Modifier.weight(1f))
-            IconButton(onClick = { if (history.isNotEmpty()) { edit = history.removeAt(history.lastIndex) } }, enabled = history.isNotEmpty()) {
-                Icon(
-                    Icons.Outlined.SettingsBackupRestore,
-                    contentDescription = stringResource(R.string.transition_undo),
-                    tint = if (history.isEmpty()) Color(0xFF5A5A5A) else Color.White,
+        TopBar(
+            canUndo = history.isNotEmpty(),
+            onClose = { navController.popBackStack() },
+            onUndo = { if (history.isNotEmpty()) edit = history.removeAt(history.lastIndex) },
+            onSave = {
+                MixEdits.set(contextUri, a.url, edit)
+                Toast.makeText(context, context.getString(R.string.transition_saved), Toast.LENGTH_SHORT).show()
+                com.music.spotui.automix.AutoMix.journal(
+                    "transition ${a.title} → ${b?.title ?: "next"}: ${edit.preset.wire} ${edit.bars} bars" +
+                        (if (edit.windowSet) " a ${pct(edit.aIn)}-${pct(edit.aOut)} b ${pct(edit.bIn)}-${pct(edit.bOut)}" else "")
                 )
-            }
-            Spacer(Modifier.width(4.dp))
-            Surface(
-                color = Color.White,
-                shape = RoundedCornerShape(50),
-                modifier = Modifier.clickable {
-                    MixEdits.set(contextUri, a.url, edit)
-                    Toast.makeText(context, context.getString(R.string.transition_saved), Toast.LENGTH_SHORT).show()
-                    com.music.spotui.automix.AutoMix.journal("transition ${a.title} → ${b?.title ?: "next"}: ${edit.preset.wire} ${edit.bars} bars")
-                    // The pair may be the one being prepared right now: its plan is asked for again.
-                    runCatching { com.music.spotui.di.LocalPlayer.autoMixSettingsChanged() }
-                    navController.popBackStack()
-                },
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text(stringResource(R.string.transition_save), color = Color.Black, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
+                // The pair may be the one being prepared right now: its plan is asked for again.
+                runCatching { com.music.spotui.di.LocalPlayer.autoMixSettingsChanged() }
+                navController.popBackStack()
+            },
+        )
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            SongRow(a, bpmA, keyA)
+            SongSection(
+                song = a,
+                bpm = bpmA,
+                key = keyA,
+                startFrac = edit.aIn,
+                endFrac = edit.aOut,
+                onRange = { s, e -> change(edit.copy(aIn = s, aOut = e)) },
+            )
+            Spacer(Modifier.height(2.dp))
             WaveWindow(
-                bars = edit.bars,
-                curve = edit.curve,
-                preset = edit.preset,
+                edit = edit,
                 scrub = scrub,
                 previewing = previewing,
                 analysisA = analysisA,
@@ -206,72 +202,244 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
                 seed = a.url,
                 onScrub = { scrub = it },
                 onTogglePreview = { previewing = !previewing },
+                onPickBars = { change(edit.copy(bars = it)) },
                 pillText = if (previewing) guessLine(a.title) else stringResource(R.string.transition_preview),
             )
-            if (b != null) SongRow(b, bpmB, keyB) else UnknownNextRow()
-            Spacer(Modifier.height(6.dp))
-            BarsChip(bars = edit.bars, onPick = { change(edit.copy(bars = it)) })
+            Spacer(Modifier.height(2.dp))
+            if (b != null) {
+                SongSection(
+                    song = b,
+                    bpm = bpmB,
+                    key = keyB,
+                    startFrac = edit.bIn,
+                    endFrac = edit.bOut,
+                    onRange = { s, e -> change(edit.copy(bIn = s, bOut = e)) },
+                )
+            } else {
+                UnknownNextRow()
+            }
             Spacer(Modifier.height(10.dp))
+            if (edit.preset == MixEdit.Preset.CUSTOM) {
+                CrossfaderCard(curve = edit.curve, onCurve = { edit = edit.copy(curve = it) })
+                Spacer(Modifier.height(8.dp))
+            }
             PresetsTitle()
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(14.dp))
         }
 
-        // The crossfader only means something for Custom: its own row, under the presets it belongs to.
-        if (edit.preset == MixEdit.Preset.CUSTOM) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
-            ) {
-                Text("◐", color = Muted, fontSize = 12.sp)
-                Slider(
-                    value = edit.curve,
-                    onValueChange = { edit = edit.copy(curve = it) },
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White,
-                        inactiveTrackColor = Color(0xFF3A3A3A),
-                    ),
-                    modifier = Modifier.weight(1f).height(28.dp).padding(horizontal = 8.dp),
-                )
-                Text("◑", color = Muted, fontSize = 12.sp)
-            }
+        // The presets sit on their own bar at the page's foot: opaque, with a rule above it, so the
+        // songs scrolling under it never show through.
+        Column(Modifier.fillMaxWidth().background(Page)) {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0xFF232323)))
+            PresetBar(current = edit.preset, onPick = { preset -> change(edit.copy(preset = preset)) })
         }
-        PresetBar(current = edit.preset, onPick = { preset -> change(edit.copy(preset = preset)) })
     }
 }
 
-/** A song of the junction: cover, name, artist, tempo, key and length, as the official page lists it. */
-@OptIn(ExperimentalGlideComposeApi::class)
+/** Close · the page's name · undo · save. */
 @Composable
-private fun SongRow(song: SongsModel, bpm: Int?, key: Pair<Int, Boolean>?) {
+private fun TopBar(canUndo: Boolean, onClose: () -> Unit, onUndo: () -> Unit, onSave: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 12.dp),
     ) {
-        GlideImage(
-            model = song.coverUri,
-            contentDescription = "",
-            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)),
-            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(song.title, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
-                song.singer.ifBlank { song.album },
-                color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        Box(
+            Modifier.size(34.dp).clip(RoundedCornerShape(50)).background(Card).clickable { onClose() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.KeyboardArrowDown,
+                contentDescription = stringResource(R.string.transition_close),
+                tint = Color.White,
+                modifier = Modifier.size(22.dp),
             )
         }
-        Spacer(Modifier.width(10.dp))
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (bpm != null) {
-                    Text(stringResource(R.string.transition_bpm, bpm), color = Muted, fontSize = 11.sp)
-                    Spacer(Modifier.width(6.dp))
-                }
-                if (key != null) KeyBadge(key)
+        Spacer(Modifier.weight(1f))
+        Text(
+            stringResource(R.string.transition_beta),
+            color = Color(0xFFE8E8E8),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Card)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier.size(34.dp).clip(RoundedCornerShape(50)).background(Card)
+                .clickable(enabled = canUndo) { onUndo() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.SettingsBackupRestore,
+                contentDescription = stringResource(R.string.transition_undo),
+                tint = if (canUndo) Color.White else Color(0xFF5E5E5E),
+                modifier = Modifier.size(17.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Surface(color = SaveGreen, shape = RoundedCornerShape(50), modifier = Modifier.clickable { onSave() }) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            ) {
+                Icon(Icons.Filled.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    stringResource(R.string.transition_save),
+                    color = Color.Black,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
             }
-            Text(durationLabel(song.durationMs), color = Muted, fontSize = 11.sp)
+        }
+    }
+}
+
+/**
+ * A song of the junction — cover, name, artist, tempo, key and length, as the official page lists
+ * it — and, under it, the part of the song this transition uses: two grips on a track, with the
+ * two times they stand for. The listener's own start and end, kept in the edit.
+ */
+@OptIn(ExperimentalGlideComposeApi::class)
+@Composable
+private fun SongSection(
+    song: SongsModel,
+    bpm: Int?,
+    key: Pair<Int, Boolean>?,
+    startFrac: Float,
+    endFrac: Float,
+    onRange: (Float, Float) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            GlideImage(
+                model = song.coverUri,
+                contentDescription = "",
+                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(6.dp)),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    song.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    song.singer.ifBlank { song.album },
+                    color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                if (bpm != null) Text(stringResource(R.string.transition_bpm, bpm), color = Muted, fontSize = 12.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (key != null) {
+                        KeyBadge(key)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(durationLabel(song.durationMs), color = Muted, fontSize = 12.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        SongRange(song.durationMs, startFrac, endFrac, onRange)
+    }
+}
+
+/** The two grips of one song's part, with what each stands for. */
+@Composable
+private fun SongRange(durationMs: Int, startFrac: Float, endFrac: Float, onRange: (Float, Float) -> Unit) {
+    val whole = startFrac < 0.004f && endFrac > 0.996f
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.transition_part), color = Muted, fontSize = 11.sp)
+            Spacer(Modifier.width(8.dp))
+            // Two labelled times rather than one run: a right-to-left page would read a single
+            // "start — end" line back to front.
+            Text(
+                stringResource(R.string.transition_from) + " " + timeLabel(durationMs, startFrac),
+                color = Color(0xFFD7D7D7), fontSize = 11.sp, fontWeight = FontWeight.Medium,
+            )
+            Text("  ·  ", color = Muted, fontSize = 11.sp)
+            Text(
+                stringResource(R.string.transition_to) + " " + timeLabel(durationMs, endFrac),
+                color = Color(0xFFD7D7D7), fontSize = 11.sp, fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.weight(1f))
+            if (!whole) Text(
+                stringResource(R.string.transition_part_whole),
+                color = Color(0xFF8CB6FF), fontSize = 11.sp, fontWeight = FontWeight.Medium,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable { onRange(0f, 1f) }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+        Spacer(Modifier.height(2.dp))
+        RangeTrack(startFrac, endFrac, onRange)
+    }
+}
+
+/**
+ * The track under a song: the whole length as a line, the part the transition uses as a brighter
+ * run between two round grips. Dragging a grip moves the song's start (or end); the two never
+ * cross, and there is always at least [MIN_PART] of the song between them. The grips are kept
+ * inside the track's ends, clear of the page's edge.
+ */
+@Composable
+private fun RangeTrack(startFrac: Float, endFrac: Float, onRange: (Float, Float) -> Unit) {
+    val start = rememberUpdatedState(startFrac)
+    val end = rememberUpdatedState(endFrac)
+    val change = rememberUpdatedState(onRange)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(32.dp)
+            .pointerInput(Unit) {
+                var grip = 0
+                val pad = GRIP_PAD.toPx()
+                val span = (size.width - 2f * pad).coerceAtLeast(1f)
+                fun gripX(f: Float) = pad + span * f
+                fun moved(x: Float) {
+                    val f = ((x - pad) / span).coerceIn(0f, 1f)
+                    if (grip == 1) change.value(f.coerceAtMost(end.value - MIN_PART).coerceAtLeast(0f), end.value)
+                    else change.value(start.value, f.coerceAtLeast(start.value + MIN_PART).coerceAtMost(1f))
+                }
+                detectDragGestures(
+                    onDragStart = { at ->
+                        // The nearer grip is the one taken; it follows the finger from the first move on.
+                        grip = if (abs(at.x - gripX(start.value)) <= abs(at.x - gripX(end.value))) 1 else 2
+                    },
+                    onDrag = { pointer, _ -> moved(pointer.position.x) },
+                )
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val cy = size.height / 2f
+            val pad = GRIP_PAD.toPx()
+            val span = (w - 2f * pad).coerceAtLeast(1f)
+            val bar = 6.dp.toPx()
+            fun x(f: Float) = pad + span * f
+            drawRoundRect(
+                color = Color(0xFF2E2E2E),
+                topLeft = Offset(pad, cy - bar / 2f),
+                size = Size(span, bar),
+                cornerRadius = CornerRadius(bar / 2f),
+            )
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.45f),
+                topLeft = Offset(x(startFrac), cy - bar / 2f),
+                size = Size((span * (endFrac - startFrac)).coerceAtLeast(bar), bar),
+                cornerRadius = CornerRadius(bar / 2f),
+            )
+            listOf(startFrac, endFrac).forEach { f ->
+                drawCircle(Color.White, radius = 7.dp.toPx(), center = Offset(x(f), cy))
+                drawCircle(Page, radius = 3.dp.toPx(), center = Offset(x(f), cy))
+            }
         }
     }
 }
@@ -281,15 +449,16 @@ private fun SongRow(song: SongsModel, bpm: Int?, key: Pair<Int, Boolean>?) {
 private fun UnknownNextRow() {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Box(
-            Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF232323)),
+            Modifier.size(54.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF232323)),
             contentAlignment = Alignment.Center,
         ) { Text("?", color = Color(0xFF6E6E6E), fontSize = 20.sp) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(stringResource(R.string.transition_next_song), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.transition_next_song), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(3.dp))
             Text(stringResource(R.string.transition_next_song_hint), color = Muted, fontSize = 12.sp)
         }
     }
@@ -310,16 +479,15 @@ private fun KeyBadge(key: Pair<Int, Boolean>) {
 }
 
 /**
- * The window between the two songs: three lanes of their levels (the whole band, the bass and the
- * highs), the bar grids of both songs over them, the selection the mix runs over, the crossfader's
- * two lines and the playhead. Analysed songs show their own bars; a song the analyser has not
- * reached yet shows a shape drawn from its name, marked by the reading line above.
+ * The window between the two songs: the outgoing song's last bars on the left, the incoming one's
+ * first bars on the right, in two bands (the whole sound above, the bass and the top end below).
+ * Over them, in the middle, the window the mix runs for — its two edges in cyan — the crossfader's
+ * two lines crossing inside it, and the playhead. The length chip and the play pill float inside
+ * the window, as the official page floats them.
  */
 @Composable
 private fun WaveWindow(
-    bars: Int,
-    curve: Float,
-    preset: MixEdit.Preset,
+    edit: MixEdit,
     scrub: Float,
     previewing: Boolean,
     analysisA: app.myspoti.automix.TrackAnalysis?,
@@ -327,133 +495,159 @@ private fun WaveWindow(
     seed: String,
     onScrub: (Float) -> Unit,
     onTogglePreview: () -> Unit,
+    onPickBars: (Int) -> Unit,
     pillText: String,
 ) {
-    val half = (0.10f + 0.34f * (bars / 16f)).coerceIn(0.12f, 0.44f)
+    val half = (0.10f + 0.34f * (edit.bars / 16f)).coerceIn(0.12f, 0.44f)
     val left = 0.5f - half
     val right = 0.5f + half
-    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(150.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(CanvasFill)
-                // Dragging scrubs the window; the pill below plays it through on its own.
-                .pointerInput(left, right) {
-                    detectTapGestures { p ->
-                        val f = (p.x / size.width.toFloat() - left) / (right - left)
-                        onScrub(f.coerceIn(0f, 1f))
-                    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .height(252.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(CanvasFill)
+            // Dragging scrubs the window; the pill plays it through on its own.
+            .pointerInput(left, right) {
+                detectTapGestures { p ->
+                    val f = (p.x / size.width.toFloat() - left) / (right - left)
+                    onScrub(f.coerceIn(0f, 1f))
                 }
-                .pointerInput(left, right) {
-                    detectDragGestures { change, _ ->
-                        val f = (change.position.x / size.width.toFloat() - left) / (right - left)
-                        onScrub(f.coerceIn(0f, 1f))
-                    }
-                },
-        ) {
+            }
+            .pointerInput(left, right) {
+                detectDragGestures { change, _ ->
+                    val f = (change.position.x / size.width.toFloat() - left) / (right - left)
+                    onScrub(f.coerceIn(0f, 1f))
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
             val w = size.width
             val h = size.height
-            val laneGap = 4.dp.toPx()
-            val laneH = (h - laneGap * 2) / 3f
             val mid = w / 2f
-            // Each half reads its own song: the outgoing one's tail, the incoming one's head.
-            val tailA = barsOf(analysisA?.barDb, seed, tail = true)
-            val tailLowA = barsOf(analysisA?.barLowDb, seed + "l", tail = true)
-            val tailHighA = barsOf(analysisA?.barHighDb, seed + "h", tail = true)
-            val tailB = barsOf(analysisB?.barDb, seed + "b")
-            val tailLowB = barsOf(analysisB?.barLowDb, seed + "bl")
-            val tailHighB = barsOf(analysisB?.barHighDb, seed + "bh")
+            val bandTop = 12.dp.toPx()
+            val gap = 10.dp.toPx()
+            val band1H = h * 0.44f
+            val band2Top = bandTop + band1H + gap
+            val band2H = (h - band2Top - 14.dp.toPx()).coerceAtLeast(20.dp.toPx())
 
-            fun lanes(from: Float, to: Float, main: FloatArray, low: FloatArray, high: FloatArray, color: Color) {
-                val step = (to - from) / main.size
-                for (i in main.indices) {
-                    val x = from + i * step
-                    val bw = (step * 0.62f).coerceAtLeast(1.2f)
-                    // The lane's bar, then the bass and the highs inside it.
-                    for ((lane, values, alpha) in listOf(
-                        Triple(0, main, 0.95f), Triple(1, low, 0.85f), Triple(2, high, 0.8f),
-                    )) {
-                        val v = (values[i] + 50f) / 44f
-                        val amp = v.coerceIn(0.05f, 1f) * (laneH - 2.dp.toPx())
-                        val top = lane * (laneH + laneGap) + ((laneH - 2.dp.toPx()) - amp)
+            val mainA = barsOf(analysisA?.barDb, seed, tail = true)
+            val lowA = barsOf(analysisA?.barLowDb, seed + "l", tail = true)
+            val mainB = barsOf(analysisB?.barDb, seed + "b")
+            val lowB = barsOf(analysisB?.barLowDb, seed + "bl")
+
+            // One band: the outgoing song on the left half, the incoming one on the right, each
+            // bar hung from the band's floor. A faint rule every bar behind them.
+            fun band(top: Float, height: Float, valuesA: FloatArray, valuesB: FloatArray, colorA: Color, colorB: Color) {
+                var x = 0f
+                while (x <= w) {
+                    drawLine(GridLine, Offset(x, top - gap / 2f), Offset(x, top + height), strokeWidth = 1f)
+                    x += (w / 32f).coerceAtLeast(1f)
+                }
+                fun bars(from: Float, to: Float, values: FloatArray, color: Color) {
+                    val step = (to - from) / values.size
+                    values.forEachIndexed { i, db ->
+                        val amp = ((db + 50f) / 44f).coerceIn(0.04f, 1f) * height
+                        val bw = (step * 0.58f).coerceAtLeast(1.2f)
                         drawRoundRect(
-                            color = color.copy(alpha = alpha),
-                            topLeft = Offset(x + (step - bw) / 2f, top),
+                            color = color,
+                            topLeft = Offset(from + i * step + (step - bw) / 2f, top + height - amp),
                             size = Size(bw, amp),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5f * density),
+                            cornerRadius = CornerRadius(1.2f * density),
                         )
                     }
                 }
-                // The grid the bars are locked to, in the three colours the page marks its beats with.
-                for (i in main.indices step 4) {
-                    val x = from + i * step
-                    val grid = when ((i / 4) % 3) { 0 -> GridCyan; 1 -> GridYellow; else -> GridPink }
-                    drawLine(grid.copy(alpha = 0.5f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
-                }
+                bars(0f, mid, valuesA, colorA)
+                bars(mid, w, valuesB, colorB)
             }
 
-            lanes(0f, mid, tailA, tailLowA, tailHighA, Orange)
-            lanes(mid, w, tailB, tailLowB, tailHighB, Blue)
+            band(bandTop, band1H, mainA, mainB, Blue, Orange)
+            band(band2Top, band2H, lowA, lowB, Orange.copy(alpha = 0.55f), Blue.copy(alpha = 0.85f))
 
-            // The mix window, over both halves.
-            drawRoundRect(Selection.copy(alpha = 0.13f), Offset(w * left, 0f), Size(w * (right - left), h))
-            drawLine(Selection, Offset(w * left, 0f), Offset(w * left, h), strokeWidth = 2f)
-            drawLine(Selection, Offset(w * right, 0f), Offset(w * right, h), strokeWidth = 2f)
+            // The window the mix runs for: a soft wash and its two cyan edges.
+            val l = w * left
+            val r = w * right
+            drawRoundRect(
+                color = Selection.copy(alpha = 0.07f),
+                topLeft = Offset(l, 4.dp.toPx()),
+                size = Size(r - l, h - 8.dp.toPx()),
+                cornerRadius = CornerRadius(12.dp.toPx()),
+            )
+            drawRoundRect(
+                color = Selection,
+                topLeft = Offset(l, 4.dp.toPx()),
+                size = Size(r - l, h - 8.dp.toPx()),
+                cornerRadius = CornerRadius(12.dp.toPx()),
+                style = Stroke(width = 1.6.dp.toPx()),
+            )
 
-            // The crossfader: the outgoing line falling and the incoming one rising, as the plan plays them.
-            if (preset == MixEdit.Preset.CUSTOM) {
-                val k = 2.0.pow((curve.coerceIn(0f, 1f) * 2.0 - 1.0) * 2.0).toFloat()
-                val steps = 40
-                var prevOut = Offset(w * left, h)
-                var prevIn = Offset(w * left, h)
-                for (i in 1..steps) {
+            // The crossfader: the outgoing line falling, the incoming one rising, crossing on the way.
+            val steps = 36
+            fun curve(y0: (Float) -> Float, y1: (Float) -> Float, color: Color, invert: Boolean) {
+                val path = Path()
+                for (i in 0..steps) {
                     val t = i.toFloat() / steps
-                    val x = w * (left + (right - left) * t)
-                    val outY = h - h * cos(PI / 2 * t.toDouble().pow(k.toDouble())).toFloat()
-                    val inY = h - h * sin(PI / 2 * t.toDouble().pow(k.toDouble())).toFloat()
-                    drawLine(Color.White.copy(alpha = 0.85f), prevOut, Offset(x, outY), strokeWidth = 1.6f * density)
-                    drawLine(Cream.copy(alpha = 0.85f), prevIn, Offset(x, inY), strokeWidth = 1.6f * density)
-                    prevOut = Offset(x, outY)
-                    prevIn = Offset(x, inY)
+                    val x = l + (r - l) * t
+                    val ease = if (invert) sin(PI / 2 * t).toFloat() else cos(PI / 2 * t).toFloat()
+                    val y = y0(t) + (y1(t) - y0(t)) * ease
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                drawPath(path, color, style = Stroke(width = 1.8.dp.toPx()))
+            }
+            val topY = { h * 0.26f }
+            val bottomY = { h * 0.90f }
+            when (edit.preset) {
+                MixEdit.Preset.RISE -> {
+                    curve({ bottomY() }, { topY() }, RiseYellow, invert = true)
+                    curve({ topY() }, { bottomY() }, Color.White.copy(alpha = 0.75f), invert = false)
+                }
+                MixEdit.Preset.FADE -> {
+                    drawLine(FadePink, Offset(l, h * 0.5f), Offset(r, h * 0.5f), strokeWidth = 1.8.dp.toPx())
+                    curve({ bottomY() }, { topY() }, Cream, invert = true)
+                }
+                else -> {
+                    curve({ topY() }, { bottomY() }, Color.White.copy(alpha = 0.85f), invert = false)
+                    curve({ bottomY() }, { topY() }, Cream.copy(alpha = 0.9f), invert = true)
                 }
             }
 
             // The playhead: where the preview would be playing.
-            val px = w * (left + (right - left) * scrub.coerceIn(0f, 1f))
-            drawLine(PlayheadGreen, Offset(px, 0f), Offset(px, h), strokeWidth = 2.5f * density)
-            drawCircle(PlayheadGreen, radius = 3.5f * density, center = Offset(px, h * 0.5f))
+            val px = l + (r - l) * scrub.coerceIn(0f, 1f)
+            drawLine(PlayheadGreen, Offset(px, 4.dp.toPx()), Offset(px, h - 4.dp.toPx()), strokeWidth = 2.4.dp.toPx())
+            drawCircle(PlayheadGreen, radius = 3.5.dp.toPx(), center = Offset(px, h * 0.5f))
         }
 
-        // The preview pill, over the middle of the window as the official page floats it.
+        // The play pill, over the middle of the window as the official page floats it.
         Surface(
-            color = Color(0xFFF5F5F5),
-            shape = RoundedCornerShape(50),
+            color = Color(0xFFF4F4F4),
+            shape = RoundedCornerShape(12.dp),
             modifier = Modifier.align(Alignment.Center).clickable { onTogglePreview() },
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 Box(
-                    Modifier.size(16.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF1A1A1A)),
+                    Modifier.size(15.dp).clip(RoundedCornerShape(3.dp)).background(Color(0xFF1A1A1A)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (previewing) Box(Modifier.size(6.dp).background(Color.White))
-                    else {
-                        // A small triangle: the same square, played.
-                        Canvas(Modifier.size(7.dp)) {
-                            val p = androidx.compose.ui.graphics.Path().apply {
-                                moveTo(0f, 0f); lineTo(size.width, size.height / 2f); lineTo(0f, size.height); close()
-                            }
-                            drawPath(p, Color.White)
+                    else Canvas(Modifier.size(6.dp)) {
+                        val p = Path().apply {
+                            moveTo(0f, 0f); lineTo(size.width, size.height / 2f); lineTo(0f, size.height); close()
                         }
+                        drawPath(p, Color.White)
                     }
                 }
-                Spacer(Modifier.width(7.dp))
+                Spacer(Modifier.width(8.dp))
                 Text(pillText, color = Color(0xFF1A1A1A), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
             }
+        }
+
+        // The length chip, on the window's floor.
+        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp)) {
+            BarsChip(bars = edit.bars, onPick = onPickBars)
         }
     }
 }
@@ -462,27 +656,54 @@ private fun WaveWindow(
 @Composable
 private fun BarsChip(bars: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Box {
-            Text(
-                text = stringResource(R.string.transition_bars, bars) + "  ▾",
-                color = Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(Card)
-                    .clickable { open = true }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            )
-            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                MixEdit.BARS.forEach { n ->
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.transition_bars, n)) },
-                        onClick = { open = false; onPick(n) },
-                    )
-                }
+    Box {
+        Text(
+            text = stringResource(R.string.transition_bars, bars) + "  ▾",
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color(0xFF2A2A2A))
+                .clickable { open = true }
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            MixEdit.BARS.forEach { n ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.transition_bars, n)) },
+                    onClick = { open = false; onPick(n) },
+                )
             }
+        }
+    }
+}
+
+/** The custom preset's crossfader, on its own card under the songs. */
+@Composable
+private fun CrossfaderCard(curve: Float, onCurve: (Float) -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Card)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(stringResource(R.string.transition_crossfader), color = Muted, fontSize = 11.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("◐", color = Muted, fontSize = 12.sp)
+            Slider(
+                value = curve,
+                onValueChange = onCurve,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color.White,
+                    activeTrackColor = Color.White,
+                    inactiveTrackColor = Color(0xFF3A3A3A),
+                ),
+                modifier = Modifier.weight(1f).height(30.dp).padding(horizontal = 8.dp),
+            )
+            Text("◑", color = Muted, fontSize = 12.sp)
         }
     }
 }
@@ -503,7 +724,7 @@ private fun PresetsTitle() {
     }
 }
 
-/** Custom · Auto · Fade · Rise, as the page's own bar. */
+/** Custom · Auto · Fade · Rise, as the page's own bar: the chosen one white, the rest dark. */
 @Composable
 private fun PresetBar(current: MixEdit.Preset, onPick: (MixEdit.Preset) -> Unit) {
     val entries = listOf(
@@ -513,29 +734,25 @@ private fun PresetBar(current: MixEdit.Preset, onPick: (MixEdit.Preset) -> Unit)
         MixEdit.Preset.RISE to stringResource(R.string.transition_preset_rise),
     )
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Card)
-            .height(44.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        entries.forEachIndexed { i, (preset, label) ->
-            if (i > 0) Box(Modifier.width(1.dp).height(44.dp).background(Color(0xFF2C2C2C)))
+        entries.forEach { (preset, label) ->
             val selected = preset == current
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxSize()
-                    .background(if (selected) Color.White.copy(alpha = 0.10f) else Color.Transparent)
+                    .height(46.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (selected) Color.White else Card)
                     .clickable { onPick(preset) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
-                    color = if (selected) Color.White else Muted,
+                    color = if (selected) Color.Black else Color(0xFFEDEDED),
                     fontSize = 12.sp,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                     maxLines = 1,
                 )
             }
@@ -559,6 +776,12 @@ private fun rememberAnalysis(url: String?): State<app.myspoti.automix.TrackAnaly
     }
 }
 
+/** The shortest part of a song the two grips may leave between them. */
+private const val MIN_PART = 0.04f
+
+/** The room each end of the range track keeps, so a grip is never cut by the page's edge. */
+private val GRIP_PAD = 9.dp
+
 /** [bars] of a song, or a shape drawn from its name while the analyser has not reached it. */
 private fun barsOf(bars: FloatArray?, seed: String, tail: Boolean = false): FloatArray {
     // The outgoing song reads its ending, the incoming one its start.
@@ -574,6 +797,15 @@ private fun barsOf(bars: FloatArray?, seed: String, tail: Boolean = false): Floa
 }
 
 private fun guessLine(title: String): String = if (title.length > 18) title.take(17).trimEnd() + "…" else title
+
+private fun pct(f: Float): String = (f * 100f).roundToInt().toString()
+
+/** Where a share of a song falls, as m:ss. */
+private fun timeLabel(durationMs: Int, frac: Float): String {
+    if (durationMs <= 0) return "--:--"
+    val total = (durationMs * frac.coerceIn(0f, 1f)).toInt() / 1000
+    return "${total / 60}:${(total % 60).toString().padStart(2, '0')}"
+}
 
 private fun durationLabel(ms: Int): String {
     if (ms <= 0) return ""

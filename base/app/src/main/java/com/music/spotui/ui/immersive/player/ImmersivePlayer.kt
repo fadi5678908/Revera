@@ -599,6 +599,35 @@ fun ImmersivePlayer(
     val coverSwipe = rememberCoverSwipeController(state.coverUrl)
     val (prevCoverUrl, nextCoverUrl) = rememberNeighborCovers()
     val shownCoverUrl = coverSwipe.outgoingCoverUrl ?: coverSwipe.overrideCoverUrl ?: state.coverUrl
+    // The transition animation (Settings › Transitions): the cover of the song before, kept over
+    // the new one while it arrives. Slide is the swipe's own animation and needs none of it; a
+    // cover still being swiped is already moving and is left alone.
+    val coverMotion = com.music.spotui.data.preferences.CoverMotionPref.mode
+    val motionArrive = remember { Animatable(1f) }
+    var motionFrom by remember { mutableStateOf("") }
+    var motionShown by remember { mutableStateOf(state.coverUrl) }
+    LaunchedEffect(state.coverUrl, coverMotion) {
+        val from = motionShown
+        motionShown = state.coverUrl
+        val quiet = from == state.coverUrl || from.isBlank() || reduceMotion ||
+            coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SLIDE ||
+            coverSwipe.outgoingCoverUrl != null || coverSwipe.overrideCoverUrl != null
+        if (quiet) {
+            motionFrom = ""
+            motionArrive.snapTo(1f)
+            return@LaunchedEffect
+        }
+        motionFrom = from
+        motionArrive.snapTo(0f)
+        motionArrive.animateTo(
+            1f,
+            tween(
+                durationMillis = if (coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SMOOTH) 520 else 360,
+                easing = FastOutSlowInEasing,
+            ),
+        )
+        motionFrom = ""
+    }
     val swipeSign by remember(coverSwipe) {
         derivedStateOf {
             when {
@@ -892,6 +921,16 @@ fun ImmersivePlayer(
                                     scaleX = scale
                                     scaleY = scale
                                     alpha = (1f - opened) * (1f - 0.18f * dragFrac) * coverSwipe.enterAlpha.value
+                                    // Arriving over the song before it (Fade / Smooth, Settings › Transitions).
+                                    if (motionFrom.isNotBlank()) {
+                                        val mp = motionArrive.value
+                                        alpha = alpha * (0.30f + 0.70f * mp)
+                                        if (coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SMOOTH) {
+                                            translationY = 18.dp.toPx() * (1f - mp)
+                                            scaleX = scaleX * (0.94f + 0.06f * mp)
+                                            scaleY = scaleX
+                                        }
+                                    }
                                     if (!heroMode) {
                                         shadowElevation = 10.dp.toPx() * (1f - p()) * (1f - opened)
                                         shape = ArtCorner
@@ -912,6 +951,25 @@ fun ImmersivePlayer(
                             if (coverSwipe.overrideCoverUrl == null && coverSwipe.outgoingCoverUrl == null) {
                                 SongBlendCover(blend, Modifier.fillMaxSize()) { it.override(COVER_DECODE_PX) }
                             }
+                            // The cover of the song before, leaving as the new one arrives.
+                            if (motionFrom.isNotBlank()) GlideImage(
+                                model = motionFrom,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                loading = placeholder(R.drawable.placeholder),
+                                failure = placeholder(R.drawable.placeholder),
+                                modifier = Modifier.fillMaxSize().graphicsLayer {
+                                    val mp = motionArrive.value
+                                    alpha = 1f - mp
+                                    if (coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SMOOTH) {
+                                        translationY = -34.dp.toPx() * mp
+                                        val k = 1f + 0.10f * mp
+                                        scaleX = k
+                                        scaleY = k
+                                    }
+                                },
+                                requestBuilderTransform = { it.override(COVER_DECODE_PX) },
+                            )
                         }
                     }
 
@@ -1372,6 +1430,35 @@ private fun LandscapePlayer(
     onSourceLong: () -> Unit = {},
     sidePane: Boolean = false,
 ) {
+    // The transition animation of Settings › Transitions, as in the full player: the cover of the
+    // song before, kept over the new one while it arrives. Slide needs none of it.
+    val coverMotion = com.music.spotui.data.preferences.CoverMotionPref.mode
+    val motionArrive = remember { Animatable(1f) }
+    var motionFrom by remember { mutableStateOf("") }
+    var motionShown by remember { mutableStateOf(state.coverUrl) }
+    val landscapeReduceMotion = com.music.spotui.ui.look.rememberReduceMotion()
+    LaunchedEffect(state.coverUrl, coverMotion) {
+        val from = motionShown
+        motionShown = state.coverUrl
+        val quiet = from == state.coverUrl || from.isBlank() || landscapeReduceMotion ||
+            coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SLIDE ||
+            coverSwipe.outgoingCoverUrl != null || coverSwipe.overrideCoverUrl != null
+        if (quiet) {
+            motionFrom = ""
+            motionArrive.snapTo(1f)
+            return@LaunchedEffect
+        }
+        motionFrom = from
+        motionArrive.snapTo(0f)
+        motionArrive.animateTo(
+            1f,
+            tween(
+                durationMillis = if (coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SMOOTH) 520 else 360,
+                easing = FastOutSlowInEasing,
+            ),
+        )
+        motionFrom = ""
+    }
     val expansion = animateFloatAsState(
         if (lyricsFullscreen) 1f else 0f,
         tween(lyricsMotionMs, easing = FastOutSlowInEasing), label = "landscapeLyricsExpansion",
@@ -1469,6 +1556,15 @@ private fun LandscapePlayer(
                                             scaleX = s
                                             scaleY = s
                                             alpha = (1f - 0.20f * dragFrac) * coverSwipe.enterAlpha.value
+                                            if (motionFrom.isNotBlank()) {
+                                                val mp = motionArrive.value
+                                                alpha = alpha * (0.30f + 0.70f * mp)
+                                                if (coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SMOOTH) {
+                                                    translationY = 18.dp.toPx() * (1f - mp)
+                                                    scaleX = scaleX * (0.94f + 0.06f * mp)
+                                                    scaleY = scaleX
+                                                }
+                                            }
                                             shadowElevation = 10.dp.toPx()
                                             shape = ArtCorner
                                             clip = true
@@ -1487,6 +1583,25 @@ private fun LandscapePlayer(
                                     if (coverSwipe.overrideCoverUrl == null && coverSwipe.outgoingCoverUrl == null) {
                                         SongBlendCover(state.blend, Modifier.fillMaxSize()) { it.override(COVER_DECODE_PX) }
                                     }
+                                    // The cover of the song before, leaving as the new one arrives.
+                                    if (motionFrom.isNotBlank()) GlideImage(
+                                        model = motionFrom,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        loading = placeholder(R.drawable.placeholder),
+                                        failure = placeholder(R.drawable.placeholder),
+                                        modifier = Modifier.fillMaxSize().graphicsLayer {
+                                            val mp = motionArrive.value
+                                            alpha = 1f - mp
+                                            if (coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SMOOTH) {
+                                                translationY = -34.dp.toPx() * mp
+                                                val k = 1f + 0.10f * mp
+                                                scaleX = k
+                                                scaleY = k
+                                            }
+                                        },
+                                        requestBuilderTransform = { it.override(COVER_DECODE_PX) },
+                                    )
                                 }
                             }
                         }

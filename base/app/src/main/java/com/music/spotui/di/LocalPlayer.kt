@@ -874,8 +874,21 @@ object LocalPlayer {
         val exit = maxOf(dur / 1000.0 - wantedLength, (p.currentPosition + MixPreparation.MIN_LEAD_MS + 300) / 1000.0)
         val length = minOf(wantedLength, dur / 1000.0 - exit, bAvailable)
         if (length < 0.35 || !bounds.contains(length)) { planned = null; return null }
-        val plan = app.myspoti.automix.MixPlan(app.myspoti.automix.MixPlan.Style.FADE, exit, bEntry, length, 1.0, 0, 0.5, 0.1, 1.0, 0.0,
+        val fade = app.myspoti.automix.MixPlan(app.myspoti.automix.MixPlan.Style.FADE, exit, bEntry, length, 1.0, 0, 0.5, 0.1, 1.0, 0.0,
             if (preparationFailures > 0) "fade: recovering a late deck" else "fade: analysis pending")
+        // The listener's own start and end of the two songs (the transition editor), when they
+        // moved them: a fade that would already have begun keeps the plan's own times.
+        val plan = com.music.spotui.data.local.MixEdits.get(listUri, a.uri.toString())
+            ?.takeIf { it.windowSet }
+            ?.let { e ->
+                app.myspoti.automix.MixWindow.apply(
+                    fade, e.aIn, e.aOut, e.bIn, e.bOut,
+                    durationA = dur / 1000.0,
+                    durationB = (b.durationMs.takeIf { it > 0 } ?: rb?.let { (it.contentEnd * 1000).toLong() } ?: 0L) / 1000.0,
+                    minExit = (p.currentPosition + MixPreparation.MIN_LEAD_MS + 300) / 1000.0,
+                    entryFloor = bEntry,
+                )
+            } ?: fade
         planned = Planned(cur, nextId, plan)
         whyNot(refused ?: if (com.music.spotui.automix.AutoMix.frugal()) com.music.spotui.automix.AutoMix.Reason.Frugal else com.music.spotui.automix.AutoMix.Reason.NotAnalyzed)
         com.music.spotui.automix.AutoMix.journal("provisional plan ${a.title} → ${b.title}: $plan")

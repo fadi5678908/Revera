@@ -16,6 +16,13 @@
     <string name="transition_preset_rise">Rise</string>
     <string name="transition_next_song">Next song</string>
     <string name="transition_next_song_hint">Choose a song after this one to shape the junction.</string>
+    <string name="transition_beta">Beta</string>
+    <!-- The part of a song the transition uses: its start and its end (the two grips). -->
+    <string name="transition_part">Part</string>
+    <string name="transition_from">From</string>
+    <string name="transition_to">To</string>
+    <string name="transition_part_whole">Whole song</string>
+    <string name="transition_crossfader">Crossfader</string>
 
     <!-- The animation of a song change, in Settings › Transitions. -->
     <string name="settings_cover_motion_title">Transition animation</string>

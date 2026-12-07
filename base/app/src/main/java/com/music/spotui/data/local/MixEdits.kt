@@ -19,8 +19,21 @@ data class MixEdit(
     val bars: Int = 8,
     /** The custom crossfader: 0 hands over early, 1 holds the outgoing song longer, 0.5 is equal power. */
     val curve: Float = 0.5f,
+    /** Where the outgoing song's part begins and ends, as shares of its length (0 … 1). */
+    val aIn: Float = 0f,
+    val aOut: Float = 1f,
+    /** Where the incoming song's part begins and ends, as shares of its length. */
+    val bIn: Float = 0f,
+    val bOut: Float = 1f,
     val savedAtMs: Long = 0L,
 ) {
+    /** Whether the listener moved either song's start or end off the whole song. */
+    val windowSet: Boolean get() = app.myspoti.automix.MixWindow.custom(aIn, aOut, bIn, bOut)
+
+    /** Nothing of the listener's own: the entry is dropped and the planner decides alone. */
+    val isDefault: Boolean
+        get() = preset == Preset.AUTO && curve == 0.5f && bars == 8 && !windowSet
+
     /**
      * The presets of the editor, as the official transition page lists them. [AUTO] is no setting
      * of its own: the planner decides for the pair.
@@ -74,6 +87,10 @@ object MixEdits {
                     preset = MixEdit.Preset.of(e.optString("preset")),
                     bars = e.optInt("bars", 8).coerceIn(1, 32),
                     curve = e.optDouble("curve", 0.5).toFloat().coerceIn(0f, 1f),
+                    aIn = e.optDouble("aIn", 0.0).toFloat().coerceIn(0f, 1f),
+                    aOut = e.optDouble("aOut", 1.0).toFloat().coerceIn(0f, 1f),
+                    bIn = e.optDouble("bIn", 0.0).toFloat().coerceIn(0f, 1f),
+                    bOut = e.optDouble("bOut", 1.0).toFloat().coerceIn(0f, 1f),
                     savedAtMs = e.optLong("at"),
                 )
             }
@@ -95,7 +112,7 @@ object MixEdits {
         val k = key(contextUri, trackUri)
         // Auto at the page's default window is not a setting: the entry goes away, and the
         // planner is left wholly to itself for this song (that is how an edit is undone).
-        if (edit.preset == MixEdit.Preset.AUTO && edit.curve == 0.5f && edit.bars == 8) map.remove(k)
+        if (edit.isDefault) map.remove(k)
         else map[k] = edit.copy(savedAtMs = System.currentTimeMillis())
         write(map)
     }
@@ -115,7 +132,10 @@ object MixEdits {
             val o = JSONObject()
             map.forEach { (k, e) ->
                 o.put(k, JSONObject().put("preset", e.preset.wire).put("bars", e.bars)
-                    .put("curve", e.curve.toDouble()).put("at", e.savedAtMs))
+                    .put("curve", e.curve.toDouble())
+                    .put("aIn", e.aIn.toDouble()).put("aOut", e.aOut.toDouble())
+                    .put("bIn", e.bIn.toDouble()).put("bOut", e.bOut.toDouble())
+                    .put("at", e.savedAtMs))
             }
             f.writeText(o.toString())
         }

@@ -283,9 +283,11 @@ fun PlayerScreen(navController: NavController) {
     LaunchedEffect(songCoverUri, coverMotion) {
         val from = smoothShown
         smoothShown = songCoverUri
+        // A mix's crossfade blends the two songs' covers itself, but the listener's own animation
+        // still plays over it: it is the choice of Settings › Transitions and must show on every
+        // change of song, mixed or not.
         val quiet = from == songCoverUri || from.isBlank() || coverMotionReduced ||
-            coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SLIDE ||
-            com.music.spotui.di.SongPlayer.fadingOut.value != null
+            coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SLIDE
         if (quiet) {
             smoothFrom = ""
             smoothArrive.snapTo(1f)
