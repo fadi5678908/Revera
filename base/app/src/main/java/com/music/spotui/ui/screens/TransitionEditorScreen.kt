@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -152,15 +153,6 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
 
     var scrub by remember { mutableStateOf(0f) }
     var previewing by remember { mutableStateOf(false) }
-    LaunchedEffect(previewing) {
-        if (!previewing) return@LaunchedEffect
-        for (i in 0..119) {
-            scrub = i / 119f
-            delay(33)
-        }
-        previewing = false
-        scrub = 0f
-    }
 
     val analysisA by rememberAnalysis(a.url)
     val analysisB by rememberAnalysis(b?.url)
@@ -168,6 +160,85 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
     val bpmB = analysisB?.bpm?.roundToInt()?.takeIf { it in 40..220 }
     val keyA = analysisA?.key?.takeIf { it >= 0 }?.let { app.myspoti.automix.MixPlanner.camelot(it) }
     val keyB = analysisB?.key?.takeIf { it >= 0 }?.let { app.myspoti.automix.MixPlanner.camelot(it) }
+
+    // The window the two songs share, as AutoMix reads the page's bars and the first song's tempo.
+    val windowSec = (edit.bars * (if (bpmA != null) 240.0 / bpmA else 2.0)).coerceIn(1.0, 120.0)
+    // A few seconds of the first song first, so the player can prepare the second one for the mix.
+    val previewLead = 6.0
+
+    /**
+     * The preview is the pair played here, for real: the edit is heard (the planner reads it, the
+     * entry on disk stays as it was), the player starts a little before the window, and the mix that
+     * comes is the one the settings describe — the engine's own, not a drawing of it.
+     */
+    fun startPreview() {
+        val next = b
+        if (next == null) {
+            Toast.makeText(context, context.getString(R.string.transition_preview_no_next), Toast.LENGTH_SHORT).show()
+            return
+        }
+        // The app can only play and mix audio it has: a file of the phone, a download, an extension.
+        fun reachable(s: SongsModel) = s.url.startsWith("file:") ||
+            com.music.spotui.data.offline.OfflineStore.isDownloaded(s.spotifyTrackId) ||
+            com.music.spotui.extensions.Extensions.hasAudioSource()
+        if (!reachable(a) || !reachable(next)) {
+            Toast.makeText(context, context.getString(R.string.transition_preview_no_audio), Toast.LENGTH_LONG).show()
+            return
+        }
+        MixEdits.hear(contextUri, a.url, edit)
+        runCatching { com.music.spotui.di.LocalPlayer.autoMixSettingsChanged() }
+        val durA = a.durationMs / 1000.0
+        val from = (durA * edit.aOut - windowSec - previewLead)
+            .coerceAtLeast(durA * edit.aIn).coerceAtLeast(0.0)
+        val pair = runCatching {
+            listOf(
+                com.music.spotui.extensions.ExtensionAudio.localTrack(a),
+                com.music.spotui.extensions.ExtensionAudio.localTrack(next),
+            )
+        }.getOrNull()
+        if (pair == null) {
+            Toast.makeText(context, context.getString(R.string.transition_preview_no_audio), Toast.LENGTH_LONG).show()
+            return
+        }
+        com.music.spotui.di.LocalPlayer.play(
+            pair, 0,
+            context = a.title,
+            contextUri = contextUri,
+            startMs = (from * 1000).toLong(),
+        )
+        previewing = true
+    }
+
+    /** The preview is over: back to whatever was playing, and the disk's own entry again. */
+    fun stopPreview() {
+        runCatching { com.music.spotui.di.LocalPlayer.stop() }
+        MixEdits.hear(contextUri, a.url, null)
+        runCatching { com.music.spotui.di.LocalPlayer.autoMixSettingsChanged() }
+        previewing = false
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (previewing) runCatching { com.music.spotui.di.LocalPlayer.stop() }
+            MixEdits.hear(contextUri, a.url, null)
+        }
+    }
+
+    // The playhead walks the window while the preview plays it.
+    LaunchedEffect(previewing) {
+        if (!previewing) {
+            scrub = 0f
+            return@LaunchedEffect
+        }
+        delay((previewLead * 1000).toLong())
+        val steps = (windowSec * 30).toInt().coerceIn(30, 3600)
+        for (i in 0..steps) {
+            scrub = i.toFloat() / steps
+            delay(33)
+        }
+        scrub = 0f
+        stopPreview()
+    }
 
     Column(Modifier.fillMaxSize().background(Page).systemBarsPadding().navigationBarsPadding()) {
         TopBar(
@@ -205,13 +276,14 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
                 analysisB = analysisB,
                 seed = a.url,
                 onScrub = { scrub = it },
-                onTogglePreview = { previewing = !previewing },
+                onTogglePreview = { if (previewing) stopPreview() else startPreview() },
                 onPickBars = { change(edit.copy(bars = it)) },
                 onMusicA = { change(edit.copy(curveA = it)) },
                 onMusicB = { change(edit.copy(curveB = it)) },
                 onVocalA = { change(edit.copy(vocalA = it)) },
                 onVocalB = { change(edit.copy(vocalB = it)) },
-                pillText = if (previewing) guessLine(a.title) else stringResource(R.string.transition_preview),
+                pillText = if (previewing) stringResource(R.string.transition_preview_stop)
+                else stringResource(R.string.transition_preview),
             )
             // The chip straddles the panel's foot, so the room for it comes before anything else.
             Spacer(Modifier.height(22.dp))
@@ -1048,7 +1120,6 @@ private fun barsOf(bars: FloatArray?, seed: String, tail: Boolean = false): Floa
     }
 }
 
-private fun guessLine(title: String): String = if (title.length > 18) title.take(17).trimEnd() + "…" else title
 
 private fun pct(f: Float): String = (f * 100f).roundToInt().toString()
 

@@ -80,7 +80,40 @@ object MixEdits {
         loaded = null
     }
 
-    private fun key(contextUri: String, trackUri: String) = contextUri.ifBlank { ANY } + "\u0000" + trackUri
+    /**
+     * A song's key, however its address is written. The editor has a song's Spotify uri; the player
+     * has the address it plays (`myspoti://track/<id>` for a stream, a file for a download), so both
+     * are read as the song's own id — otherwise an edit saved on the page was never found again.
+     */
+    private fun trackKey(trackUri: String): String {
+        val s = trackUri.trim()
+        return when {
+            s.startsWith("spotify:track:") -> s.removePrefix("spotify:track:").substringBefore('?')
+            s.startsWith("myspoti://track/") -> s.removePrefix("myspoti://track/").substringBefore('?')
+            s.startsWith("myspoti:") && s.contains("/track/") -> s.substringAfter("/track/").substringBefore('?')
+            else -> s
+        }
+    }
+
+    private fun key(contextUri: String, trackUri: String) =
+        contextUri.ifBlank { ANY } + "\u0000" + trackKey(trackUri)
+
+    /**
+     * An edit being heard before it is saved (the editor's Preview): the planner asks for it from
+     * now on, and the entry on disk is left as the listener last saved it. Null clears it.
+     */
+    @Volatile private var draft: Pair<Pair<String, String>, MixEdit>? = null
+
+    fun hear(contextUri: String, trackUri: String, edit: MixEdit?) {
+        draft = edit?.let { (contextUri to trackKey(trackUri)) to it }
+    }
+
+    private fun heard(contextUri: String, trackUri: String): MixEdit? {
+        val d = draft ?: return null
+        if (trackKey(trackUri) != d.first.second) return null
+        if (contextUri.ifBlank { ANY } != d.first.first.ifBlank { ANY }) return null
+        return d.second
+    }
 
     private fun read(): MutableMap<String, MixEdit> = synchronized(lock) {
         loaded?.let { return it }
@@ -111,10 +144,13 @@ object MixEdits {
     }
 
     /** The edit that governs [trackUri] in [contextUri]: its own list's, else the one kept for every list. */
-    fun get(contextUri: String, trackUri: String): MixEdit? = synchronized(lock) {
+    fun get(contextUri: String, trackUri: String): MixEdit? {
         if (trackUri.isBlank()) return null
-        val map = read()
-        map[key(contextUri, trackUri)] ?: map[key("", trackUri)]
+        heard(contextUri, trackUri)?.let { return it }
+        return synchronized(lock) {
+            val map = read()
+            map[key(contextUri, trackUri)] ?: map[key("", trackUri)]
+        }
     }
 
     fun set(contextUri: String, trackUri: String, edit: MixEdit) = synchronized(lock) {

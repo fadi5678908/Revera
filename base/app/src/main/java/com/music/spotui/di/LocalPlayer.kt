@@ -691,6 +691,16 @@ object LocalPlayer {
         } ?: 1.0
     }
 
+    /**
+     * The listener's own transition for [t] in the list playing (the transition editor), keyed by the
+     * song's Spotify id so the page's entry is the one found however the player addresses the song.
+     */
+    private fun editFor(t: LocalTrack?): com.music.spotui.data.local.MixEdit? {
+        if (t == null) return null
+        val id = spotifyId(t)
+        return com.music.spotui.data.local.MixEdits.get(listUri, id.ifBlank { t.uri.toString() })
+    }
+
     /** The plan for the song playing → the next one, once both are analysed. */
     private class Planned(
         val fromIndex: Int, val toId: String, val plan: app.myspoti.automix.MixPlan,
@@ -844,7 +854,7 @@ object LocalPlayer {
             val earliest = (p.currentPosition + RUN_UP_MS + startLead + 500) / 1000.0
             if (!segueDecided(a, b, ra, rb, earliest)) return null
             // A start that went by while the plan was being made is cancelled, not played late.
-            val plan = choosePlan(ra, rb, earliest, com.music.spotui.data.local.MixEdits.get(listUri, a.uri.toString()))?.takeUnless { c ->
+            val plan = choosePlan(ra, rb, earliest, editFor(a))?.takeUnless { c ->
                 com.music.spotui.automix.AutoMix.orpheon && c.segue?.let { s -> app.myspoti.automix.segue.SeguePolicy.cueMissed(s, p.currentPosition * 1000) } == true
             }
             if (plan == null) {
@@ -878,8 +888,7 @@ object LocalPlayer {
             if (preparationFailures > 0) "fade: recovering a late deck" else "fade: analysis pending")
         // The listener's own start and end of the two songs (the transition editor), when they
         // moved them: a fade that would already have begun keeps the plan's own times.
-        val plan = com.music.spotui.data.local.MixEdits.get(listUri, a.uri.toString())
-            ?.takeIf { it.windowSet }
+        val plan = editFor(a)?.takeIf { it.windowSet }
             ?.let { e ->
                 app.myspoti.automix.MixWindow.apply(
                     fade, e.aIn, e.aOut, e.bIn, e.bOut,
@@ -910,7 +919,7 @@ object LocalPlayer {
         if (!com.music.spotui.automix.AutoMix.segueActive) return true
         // The listener's own transition for the song in this list (the transition editor): its
         // window and preset go to the plan engine, which falls back on its choice if they cannot play.
-        val edit = com.music.spotui.data.local.MixEdits.get(listUri, a.uri.toString())
+        val edit = editFor(a)
         segueWork?.takeIf { it.ra === ra && it.rb === rb && it.edit == edit }?.let { return it.done }
         val album = a.album.trim()
         val sameAlbum = com.music.spotui.automix.AutoMix.albumOrder && album.isNotEmpty() && !album.equals("<unknown>", true) && album.equals(b.album.trim(), true)
@@ -1041,7 +1050,7 @@ object LocalPlayer {
         if (!segueDecided(trackA, trackB, a, b, earliest)) return
         // Once per completed analysis pair, including pairs with no future musical cue.
         planned = Planned(p.currentMediaItemIndex, nextId, run.plan, a, b)
-        val plan = choosePlan(a, b, earliest, com.music.spotui.data.local.MixEdits.get(listUri, trackA.uri.toString()))
+        val plan = choosePlan(a, b, earliest, editFor(trackA))
         if (plan == null) {
             // The policy says no effect: the prepared fade goes too.
             if (com.music.spotui.automix.AutoMix.segueActive) { noMixFor = a to b; cancelMix("no mix for this pair", again = true) }
