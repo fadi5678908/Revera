@@ -182,7 +182,7 @@ object MixEdits {
 
     /** One line as it is kept: its span and its shape. */
     private fun lineJson(l: app.myspoti.automix.MixCurve.Line) = JSONObject()
-        .put("from", l.from.toDouble()).put("to", l.toDouble()).put("shape", l.shape.toDouble())
+        .put("from", l.from.toDouble()).put("to", l.to.toDouble()).put("shape", l.shape.toDouble())
 
     /** A line read back, or the single number an older entry kept under [legacy] (or [older]). */
     private fun line(
