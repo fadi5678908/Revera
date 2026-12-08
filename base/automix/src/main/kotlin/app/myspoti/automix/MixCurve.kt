@@ -30,15 +30,47 @@ object MixCurve {
     /** Knots per lane: fine enough for the curve to read as a curve, few enough to stay a plan. */
     private const val STEPS = 24
 
-    fun reshape(plan: SeguePlan, shape: Float): SeguePlan {
+    fun reshape(plan: SeguePlan, shape: Float): SeguePlan = shape(plan, shape, 0f)
+
+    /**
+     * Both hands of the editor's window: [music] bends the hand-over of the two songs (their
+     * `LEVEL` lanes, as [reshape] does) and [vocalDuck] (0 … 1) dips the band the voices sit in
+     * (`BAND_CORE`, a bell at ~670 Hz on the engine's deck) at the middle of the window, leaving it
+     * untouched at both ends — the straightest way to keep two lead voices from meeting.
+     */
+    fun shape(plan: SeguePlan, music: Float, vocalDuck: Float): SeguePlan {
         // 0.25 … 4: the exponent of the position the gains are read at.
-        val k = 2.0.pow((shape.coerceIn(0f, 1f).toDouble() * 2.0 - 1.0) * 2.0)
+        val k = 2.0.pow((music.coerceIn(0f, 1f).toDouble() * 2.0 - 1.0) * 2.0)
         val levels = listOf(
             lane(LaneSide.OUTGOING) { x -> cos(PI / 2 * x.pow(k)) },
             lane(LaneSide.INCOMING) { x -> sin(PI / 2 * x.pow(k)) },
         )
-        // The rest of the plan's lanes play as planned; only the levels are the listener's.
-        return plan.copy(lanes = levels + plan.lanes.filter { it.target != Target.LEVEL })
+        val voices = vocalDuck.coerceIn(0f, 1f)
+        if (voices <= 0.005f) {
+            // The rest of the plan's lanes play as planned; only the levels are the listener's.
+            return plan.copy(lanes = levels + plan.lanes.filter { it.target != Target.LEVEL })
+        }
+        val duck = listOf(vocalLane(LaneSide.OUTGOING, voices), vocalLane(LaneSide.INCOMING, voices))
+        return plan.copy(lanes = levels + duck +
+            plan.lanes.filter { it.target != Target.LEVEL && it.target != Target.BAND_CORE })
+    }
+
+    /** The deepest the voices go at the middle of the window, in dB. */
+    const val VOCAL_DUCK_DB = 20.0
+
+    /** The voices' lane: flat at both edges, deepest in the middle, as far down as [depth]. */
+    private fun vocalLane(side: LaneSide, depth: Float): SeguePlan.Lane {
+        val knots = (0..STEPS).map { i ->
+            val x = i.toDouble() / STEPS
+            val db = -VOCAL_DUCK_DB * depth * sin(PI * x)
+            SeguePlan.Knot(
+                Math.round(x * SegueFormat.T_MAX).toInt(),
+                Math.round(db * SegueFormat.VALUE_SCALE),
+                KnotForm.Ramp,
+            )
+        }.toMutableList()
+        knots[0] = knots[0].copy(form = KnotForm.Step)
+        return SeguePlan.Lane(side, Target.BAND_CORE, SegueUnit.DB, knots)
     }
 
     private fun lane(side: LaneSide, gain: (Double) -> Double): SeguePlan.Lane {

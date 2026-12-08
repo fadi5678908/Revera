@@ -250,8 +250,12 @@ object AutoMix {
         if (d.plan == null && (sound != null || editBars != null)) d = ask(null, editBars)
         if (d.plan == null && editBars != null) d = ask(null, null)
         val plan = d.plan ?: return d
-        val custom = edit?.takeIf { it.preset == com.music.spotui.data.local.MixEdit.Preset.CUSTOM && it.curve != 0.5f }
-        val shaped = if (custom != null) app.myspoti.automix.MixCurve.reshape(plan, custom.curve) else plan
+        // Custom: the listener's two lines — the music's bend and the voices' dip — written into the
+        // plan. Auto leaves the planner wholly to itself; Fade keeps its plain equal-power fade.
+        val custom = edit?.takeIf {
+            it.preset == com.music.spotui.data.local.MixEdit.Preset.CUSTOM && (it.curve != 0.5f || it.vocalDuck > 0.005f)
+        }
+        val shaped = if (custom != null) app.myspoti.automix.MixCurve.shape(plan, custom.curve, custom.vocalDuck) else plan
         val out = if (shaped === plan) d else app.myspoti.automix.segue.SegueDecision(d.level, shaped, d.attempts,
             d.score, d.swapShare, d.restoreSec, d.shape, d.style)
         if (app.myspoti.automix.segue.SegueDeck.playable(shaped)) return out

@@ -24,6 +24,11 @@
     <string name="transition_part_whole">Whole song</string>
     <string name="transition_crossfader">Crossfader</string>
 
+    <!-- The two lines the Custom preset hands the listener: the music's hand-over and the voices' band. -->
+    <string name="transition_music">Music</string>
+    <string name="transition_vocals">Vocals</string>
+    <string name="transition_vocals_flat">flat</string>
+    <string name="transition_curve_hint">drag across · drag down</string>
     <!-- What the two points will do, and why the player may not mix this pair. -->
     <string name="transition_plan_line">Mix: the last %1$d bars — starts %2$s, ends %3$s · the second song comes in at %4$s</string>
     <string name="transition_why_off">AutoMix is off: Settings › Transitions.</string>
