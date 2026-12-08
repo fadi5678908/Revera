@@ -474,6 +474,7 @@ private fun LocalItemRow(
 }
 
 /** The menu of a phone file in a list: its transition, and its removal where a list holds it. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalItemMenu(
     item: LocalItem,
