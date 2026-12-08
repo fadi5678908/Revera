@@ -12,7 +12,11 @@ val keystoreProperties = Properties().apply {
         keystorePropertiesFile.inputStream().use { load(it) }
     }
 }
+// The key debug builds are signed with: the CI secrets' one when present, else the fixed key in
+// ci-tools. One key for every test build, so each installs over the last instead of colliding
+// with it (the runner's throwaway key changes on every run and breaks updates).
 val debugKeystoreFile = rootProject.file("keystore/debug.keystore")
+    .takeIf { it.exists() } ?: rootProject.file("ci-tools/debug.keystore")
 val lineageFile = rootProject.file("keystore/${keystoreProperties.getProperty("lineageFile", "lineage.bin")}")
 
 // -PautomixLab: a test app with its own data, installed alongside every regular/dev build.

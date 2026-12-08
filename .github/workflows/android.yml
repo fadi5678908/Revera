@@ -105,6 +105,30 @@ jobs:
           path: base/app/build/outputs/apk/debug/*.apk
           retention-days: 14
 
+      # The file that gets installed: prove it is a well-formed, signed APK before it is published,
+      # and print the signer — a build signed with a different key than the one already on the phone
+      # is the one install failure that looks like a broken file.
+      - name: Verify the debug APK
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -o pipefail
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          # The digest of the key committed in ci-tools: every test build must carry it, or a phone
+          # with the previous build on it will refuse this one as a corrupt file.
+          signer=cf1f62bd21b1d3bc5db575abd4c38a192986e5e645b7edaf4ed3b5a2fd016790
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            echo "::notice::$(basename "$apk"), $(stat -c %s "$apk") bytes, sha256 $(sha256sum "$apk" | cut -d' ' -f1)"
+            "$build_tools/apksigner" verify --verbose --print-certs "$apk" > apk-verify.log
+            cat apk-verify.log
+            "$build_tools/aapt" dump badging "$apk" | grep -E "^(package|native-code|sdkVersion|targetSdkVersion):"
+            digest=$(grep -m1 "certificate SHA-256 digest" apk-verify.log | sed 's/.*digest: *//' | tr -d '[:space:]')
+            if [ "$digest" != "$signer" ]; then
+              echo "::error::signed by $digest, not the fixed debug key: the APK would not install over the last build"
+              exit 1
+            fi
+            echo "::notice::signed with the fixed debug key"
+          done
+
       # The same APK on a release page: "app-debug.apk" under Releases, installable in one tap.
       # The tag is not a "v*" one, so the signed release job below is not what runs here.
       - name: Publish the debug APK
@@ -118,7 +142,10 @@ jobs:
               --notes "The debug APK of the last commit: install it on the phone to try the app. Replaced on every build."
           fi
           cp app/build/outputs/apk/debug/*.apk revera-arm64-debug.apk
-          gh release upload "$tag" revera-arm64-debug.apk --clobber
+          # The exact size and checksum beside it: a download can be checked instead of guessed at.
+          sha256sum revera-arm64-debug.apk > revera-arm64-debug.apk.sha256
+          stat -c '%s bytes' revera-arm64-debug.apk >> revera-arm64-debug.apk.sha256
+          gh release upload "$tag" revera-arm64-debug.apk revera-arm64-debug.apk.sha256 --clobber
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

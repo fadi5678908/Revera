@@ -25,6 +25,9 @@ app/google-services.json
 *.p12
 *.pem
 keystore/
+# The one exception: the debug key every test build is signed with, so updates install over each
+# other (it is the standard Android debug identity, not a secret).
+!ci-tools/debug.keystore
 
 # OS files
 Thumbs.db
