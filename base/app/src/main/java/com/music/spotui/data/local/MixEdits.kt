@@ -17,10 +17,14 @@ data class MixEdit(
     val preset: Preset = Preset.AUTO,
     /** The window's length in bars of the outgoing song. */
     val bars: Int = 8,
-    /** The custom crossfader (the music's line): 0 hands over early, 1 holds the outgoing song longer, 0.5 is equal power. */
-    val curve: Float = 0.5f,
-    /** The vocals' line: how far the band the voices sit in drops at the middle of the window, 0 … 1. */
-    val vocalDuck: Float = 0f,
+    /** The first song's own bend of its hand-over: 0 lets go early, 1 holds on longer, 0.5 is equal power. */
+    val curveA: Float = 0.5f,
+    /** The second song's own bend of its entry, read the same way. */
+    val curveB: Float = 0.5f,
+    /** The first song's voices: how far their band drops at the middle of the window, 0 … 1. */
+    val vocalA: Float = 0f,
+    /** The second song's voices, its own line. */
+    val vocalB: Float = 0f,
     /** Where the outgoing song's part begins and ends, as shares of its length (0 … 1). */
     val aIn: Float = 0f,
     val aOut: Float = 1f,
@@ -34,7 +38,8 @@ data class MixEdit(
 
     /** Nothing of the listener's own: the entry is dropped and the planner decides alone. */
     val isDefault: Boolean
-        get() = preset == Preset.AUTO && curve == 0.5f && vocalDuck == 0f && bars == 8 && !windowSet
+        get() = preset == Preset.AUTO && curveA == 0.5f && curveB == 0.5f &&
+            vocalA == 0f && vocalB == 0f && bars == 8 && !windowSet
 
     /**
      * The presets of the editor, as the official transition page lists them. [AUTO] is no setting
@@ -88,8 +93,11 @@ object MixEdits {
                 map[k] = MixEdit(
                     preset = MixEdit.Preset.of(e.optString("preset")),
                     bars = e.optInt("bars", 8).coerceIn(1, 32),
-                    curve = e.optDouble("curve", 0.5).toFloat().coerceIn(0f, 1f),
-                    vocalDuck = e.optDouble("vocalDuck", 0.0).toFloat().coerceIn(0f, 1f),
+                    // An entry kept before the songs had a line each carries one value for both.
+                    curveA = e.optDouble("curveA", e.optDouble("curve", 0.5)).toFloat().coerceIn(0f, 1f),
+                    curveB = e.optDouble("curveB", e.optDouble("curve", 0.5)).toFloat().coerceIn(0f, 1f),
+                    vocalA = e.optDouble("vocalA", e.optDouble("vocalDuck", 0.0)).toFloat().coerceIn(0f, 1f),
+                    vocalB = e.optDouble("vocalB", e.optDouble("vocalDuck", 0.0)).toFloat().coerceIn(0f, 1f),
                     aIn = e.optDouble("aIn", 0.0).toFloat().coerceIn(0f, 1f),
                     aOut = e.optDouble("aOut", 1.0).toFloat().coerceIn(0f, 1f),
                     bIn = e.optDouble("bIn", 0.0).toFloat().coerceIn(0f, 1f),
@@ -135,7 +143,8 @@ object MixEdits {
             val o = JSONObject()
             map.forEach { (k, e) ->
                 o.put(k, JSONObject().put("preset", e.preset.wire).put("bars", e.bars)
-                    .put("curve", e.curve.toDouble()).put("vocalDuck", e.vocalDuck.toDouble())
+                    .put("curveA", e.curveA.toDouble()).put("curveB", e.curveB.toDouble())
+                    .put("vocalA", e.vocalA.toDouble()).put("vocalB", e.vocalB.toDouble())
                     .put("aIn", e.aIn.toDouble()).put("aOut", e.aOut.toDouble())
                     .put("bIn", e.bIn.toDouble()).put("bOut", e.bOut.toDouble())
                     .put("at", e.savedAtMs))

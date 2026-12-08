@@ -28,7 +28,10 @@
     <string name="transition_music">الموسيقى</string>
     <string name="transition_vocals">الكلمات</string>
     <string name="transition_vocals_flat">بلا خفض</string>
-    <string name="transition_curve_hint">اسحب أفقياً · اسحب للأسفل</string>
+    <string name="transition_curve_hint">كل خط لأغنيته وحدها</string>
+    <!-- الأغنيتان، كما يسمّيهما السطر تحت الموجة. -->
+    <string name="transition_song_one">١</string>
+    <string name="transition_song_two">٢</string>
     <!-- ما ستفعله النقطتان، ولماذا قد لا يمزج المشغّل هذا الزوج. -->
     <string name="transition_plan_line">المزج: آخر %1$d بار — يبدأ %2$s وينتهي %3$s · تدخل الثانية من %4$s</string>
     <string name="transition_why_off">المزج التلقائي متوقف: الإعدادات ← الانتقالات.</string>
