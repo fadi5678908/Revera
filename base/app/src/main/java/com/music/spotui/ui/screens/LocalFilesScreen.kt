@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,6 +90,19 @@ fun LocalFilesScreen(navController: NavController) {
     val playingLocal = LocalPlayer.active.value
     var adding by remember { mutableStateOf<LocalTrack?>(null) }
     adding?.let { t -> AddLocalToPlaylistSheet(t, onDismiss = { adding = null }) }
+    // A phone file's own menu: its transition into the next file of the folder.
+    var menuFor by remember { mutableStateOf<LocalTrack?>(null) }
+    menuFor?.let { sel ->
+        com.music.spotui.ui.screens.LocalItemMenu(
+            item = com.music.spotui.data.local.LocalItem.of(sel),
+            next = tracks?.let { all -> all.getOrNull(all.indexOf(sel) + 1) }
+                ?.let { com.music.spotui.data.local.LocalItem.of(it) },
+            contextUri = "",
+            navController = navController,
+            onDismiss = { menuFor = null },
+            onRemove = null,
+        )
+    }
     var choosingFolders by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     if (choosingFolders) LocalFoldersSheet(
@@ -181,6 +195,8 @@ fun LocalFilesScreen(navController: NavController) {
                         }
                         Icon(painterResource(R.drawable.ic_add), stringResource(R.string.context_menu_add_to_playlist), tint = AppText,
                             modifier = Modifier.size(24.dp).pressable(0.92f) { adding = t })
+                        Icon(Icons.Filled.MoreVert, stringResource(R.string.transition_more), tint = AppMuted,
+                            modifier = Modifier.padding(start = 10.dp).size(22.dp).pressable(0.9f) { menuFor = t })
                     }
                 }
                 item { Spacer(Modifier.height(com.music.spotui.ui.components.bottomBarsSpace())) }

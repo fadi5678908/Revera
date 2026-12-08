@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- محرّر الانتقال (AutoMix): وصلة واحدة في قائمة تشغيل. -->
 <resources>
+    <string name="transition_more">المزيد</string>
     <string name="transition_title">الانتقال</string>
     <string name="transition_close">إغلاق</string>
     <string name="transition_undo">تراجع</string>

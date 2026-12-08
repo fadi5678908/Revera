@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The transition editor (AutoMix): one junction of a playlist, edited. -->
 <resources>
+    <string name="transition_more">More</string>
     <string name="transition_title">Transition</string>
     <string name="transition_close">Close</string>
     <string name="transition_undo">Undo</string>

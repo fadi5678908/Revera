@@ -99,6 +99,23 @@ object TransitionHandoff {
     }
 }
 
+/**
+ * The player's track for [s]: a phone file is played as itself, anything else through the
+ * extensions (or its download), as the player would.
+ */
+private fun trackOf(s: SongsModel): com.music.spotui.data.local.LocalTrack =
+    if (s.url.startsWith("file:") || s.url.startsWith("content:")) {
+        com.music.spotui.data.local.LocalTrack(
+            id = s.id.toLong(),
+            uri = android.net.Uri.parse(s.url),
+            title = s.title,
+            artist = s.singer,
+            album = s.album,
+            durationMs = s.durationMs.toLong(),
+            artUri = android.net.Uri.parse(s.coverUri),
+        )
+    } else com.music.spotui.extensions.ExtensionAudio.localTrack(s)
+
 private val Page = Color(0xFF121212)
 private val Card = Color(0xFF1E1E1E)
 private val CanvasFill = Color(0xFF151515)
@@ -178,7 +195,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
             return
         }
         // The app can only play and mix audio it has: a file of the phone, a download, an extension.
-        fun reachable(s: SongsModel) = s.url.startsWith("file:") ||
+        fun reachable(s: SongsModel) = s.url.startsWith("file:") || s.url.startsWith("content:") ||
             com.music.spotui.data.offline.OfflineStore.isDownloaded(s.spotifyTrackId) ||
             com.music.spotui.extensions.Extensions.hasAudioSource()
         if (!reachable(a) || !reachable(next)) {
@@ -190,12 +207,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
         val durA = a.durationMs / 1000.0
         val from = (durA * edit.aOut - windowSec - previewLead)
             .coerceAtLeast(durA * edit.aIn).coerceAtLeast(0.0)
-        val pair = runCatching {
-            listOf(
-                com.music.spotui.extensions.ExtensionAudio.localTrack(a),
-                com.music.spotui.extensions.ExtensionAudio.localTrack(next),
-            )
-        }.getOrNull()
+        val pair = runCatching { listOf(trackOf(a), trackOf(next)) }.getOrNull()
         if (pair == null) {
             Toast.makeText(context, context.getString(R.string.transition_preview_no_audio), Toast.LENGTH_LONG).show()
             return
