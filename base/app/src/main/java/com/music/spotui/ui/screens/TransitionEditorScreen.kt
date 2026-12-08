@@ -997,12 +997,26 @@ private fun MixStatusLine(edit: MixEdit, bpmA: Int?, a: SongsModel, b: SongsMode
             if (durB > 0) clockLabel(startB) else "--:--",
         )
     } else null
+    // Whether the app itself holds each song's audio: a download, a file of the phone, an extension.
+    // The player's own source at this moment says nothing about the pair (it may be Spotify simply
+    // because nothing of this list has been played yet).
+    val held = remember(a.url, b?.url, why) {
+        fun has(s: SongsModel?) = s != null && (
+            s.url.startsWith("file:") || s.url.startsWith("content:") ||
+                com.music.spotui.data.offline.OfflineStore.isDownloaded(s.spotifyTrackId) ||
+                com.music.spotui.extensions.Extensions.hasAudioSource()
+            )
+        has(a) && (b == null || has(b))
+    }
+    // An advice, not a refusal: the two songs are the app's own, the mix only needs it to play them.
+    val advice = why == com.music.spotui.automix.AutoMix.Reason.SpotifyStream && held
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
         if (planText != null) Text(planText, color = Color(0xFFBFBFBF), fontSize = 11.sp)
         val whyText = when (why) {
             null -> null
             com.music.spotui.automix.AutoMix.Reason.Off -> stringResource(R.string.transition_why_off)
-            com.music.spotui.automix.AutoMix.Reason.SpotifyStream -> stringResource(R.string.transition_why_spotify)
+            com.music.spotui.automix.AutoMix.Reason.SpotifyStream ->
+                stringResource(if (held) R.string.transition_why_local_ready else R.string.transition_why_spotify)
             com.music.spotui.automix.AutoMix.Reason.Cast -> stringResource(R.string.transition_why_cast)
             com.music.spotui.automix.AutoMix.Reason.Album -> stringResource(R.string.transition_why_album)
             com.music.spotui.automix.AutoMix.Reason.Podcast -> stringResource(R.string.transition_why_podcast)
@@ -1012,7 +1026,11 @@ private fun MixStatusLine(edit: MixEdit, bpmA: Int?, a: SongsModel, b: SongsMode
         }
         if (whyText != null) {
             Spacer(Modifier.height(3.dp))
-            Text(whyText, color = Color(0xFFF0C24A), fontSize = 11.sp)
+            Text(
+                whyText,
+                color = if (advice) Color(0xFFBFBFBF) else Color(0xFFF0C24A),
+                fontSize = 11.sp,
+            )
         }
     }
 }

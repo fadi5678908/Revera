@@ -1417,7 +1417,11 @@ object SongPlayer {
         if (song.startsWith(com.music.spotui.data.catalog.CatalogRuntime.PLAY_PREFIX)) { playCatalogSong(song, context, askExtensions); return }
         val spoken = song.startsWith("episode:") || song.startsWith("chapter:")
         val routedId = if (spoken) null else spotifyTrackIdForPlayback(song)
-        if (_activeDevice.value == null && askExtensions && com.music.spotui.extensions.AudioRoute.asks(routedId, com.music.spotui.extensions.Extensions.hasAudioSource())) {
+        // A download is played from its file: the local player is asked for it even with no
+        // extension installed, so the transitions of downloaded songs can be mixed.
+        val held = com.music.spotui.extensions.Extensions.hasAudioSource() ||
+            com.music.spotui.data.offline.OfflineStore.isDownloaded(routedId.orEmpty())
+        if (_activeDevice.value == null && askExtensions && com.music.spotui.extensions.AudioRoute.asks(routedId, held)) {
             val ctx = if (alone) "" else (contextUri ?: contextRegistry[song]).orEmpty()
             val shuffle = isShuffleOn()
             playThroughExtensions(
