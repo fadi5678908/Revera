@@ -14,46 +14,64 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * The transition editor's crossfader written into a plan.
+ * The transition editor's lines written into a plan.
  *
- * The editor shows one line between the two songs; [shape] is where its crossing point sits:
- * 0.5 is the equal-power blend the planner itself uses, below that the hand-over comes early,
- * above it the outgoing song holds on longer before it lets go. The two `LEVEL` lanes of
- * the plan are redrawn from that curve, every other lane of the planner's plan (the shelves, the
- * bass swap, the filters) is kept as it was: the listener shapes the fade, the engine keeps the
+ * The page draws four lines, one music line and one voices line per song. Each has its own start
+ * and end in the window and its own shape between them ([MixCurve.Line]): a song's voices can come
+ * in before its music, or go before it, and both can start anywhere in the transition rather than
+ * running it end to end. Every other lane of the planner's plan (the shelves, the bass swap, the
+ * filters) is kept as it was: the listener shapes the fade and the voices, the engine keeps the
  * transition musical.
  *
  * Positions are the plan's thousandths of the window; levels are dB in [SegueFormat.VALUE_SCALE]
- * thousandths, and the floor is written as null (silence), as the format reads it.
+ * thousandths (the floor written as null, silence), the voices' cut a ratio in the same thousandths.
  */
 object MixCurve {
-    /** Knots per lane: fine enough for the curve to read as a curve, few enough to stay a plan. */
-    private const val STEPS = 24
-
-    fun reshape(plan: SeguePlan, shape: Float): SeguePlan = shape(plan, shape, shape, 0f, 0f)
+    /** Knots per lane: fine enough for a curve to read as a curve, few enough to stay a plan. */
+    private const val STEPS = 72
 
     /**
-     * The editor's hands, one per song. [musicA] and [musicB] bend each song's own hand-over (its
-     * `LEVEL` lane: the first lets go along a cosine, the second arrives along a sine) and [vocalA]
-     * and [vocalB] (0 … 1) dip the band each song's voices sit in (`BAND_CORE`, a bell at ~670 Hz on
-     * the engine's deck) as far as [VOCAL_DUCK_DB] at the middle of the window, flat at both ends.
+     * One line of the window: where it starts and where it ends, in shares of the window, and its
+     * own shape between them. A line that starts before the other lets its song arrive first —
+     * the voices can come in before the music, and the other way round.
      *
-     * A song's line touches that song's lanes only: the first song's handles never move the second's.
+     * [shape] is the music's bend (0.5 is the equal-power blend) or, for the voices, the depth
+     * (0 … 1) of the cut.
      */
-    fun shape(plan: SeguePlan, musicA: Float, musicB: Float, vocalA: Float, vocalB: Float): SeguePlan {
+    data class Line(val from: Float = 0f, val to: Float = 1f, val shape: Float = 0.5f) {
+        val start: Float get() = from.coerceIn(0f, 0.98f)
+        val end: Float get() = to.coerceIn(start + 0.02f, 1f)
+        /** No setting of the listener's: the line runs the whole window, unhurried, uncut. */
+        val neutral: Boolean get() = start <= 0.001f && end >= 0.999f
+    }
+
+    fun reshape(plan: SeguePlan, shape: Float): SeguePlan =
+        shape(plan, Line(shape = shape), Line(shape = shape), Line(shape = 0f), Line(shape = 0f))
+
+    /**
+     * The editor's four lines, one pair per song. [musicA] and [musicB] place and bend each song's
+     * own hand-over (`LEVEL`: the first lets go along a cosine, the second arrives along a sine),
+     * and [vocalA] and [vocalB] cut the voices (`VOCAL_SPLIT`: the middle of the stereo image, held
+     * down as far as their shape says) over their own span of the window.
+     *
+     * A song's line touches that song's lanes only, and every lane is flat outside its line.
+     */
+    fun shape(plan: SeguePlan, musicA: Line, musicB: Line, vocalA: Line, vocalB: Line): SeguePlan {
         val levels = listOf(
-            lane(LaneSide.OUTGOING) { x -> cos(PI / 2 * x.pow(exponent(musicA))) },
-            lane(LaneSide.INCOMING) { x -> sin(PI / 2 * x.pow(exponent(musicB))) },
+            lane(LaneSide.OUTGOING, musicA) { u -> cos(PI / 2 * u.pow(exponent(musicA.shape))) },
+            lane(LaneSide.INCOMING, musicB) { u -> sin(PI / 2 * u.pow(exponent(musicB.shape))) },
         )
         val voices = buildList {
-            if (vocalA.coerceIn(0f, 1f) > 0.005f) add(vocalLane(LaneSide.OUTGOING, vocalA))
-            if (vocalB.coerceIn(0f, 1f) > 0.005f) add(vocalLane(LaneSide.INCOMING, vocalB))
-        }
+            if (!vocalA.neutral || vocalA.shape > 0.005f) add(vocalLane(LaneSide.OUTGOING, vocalA))
+            if (!vocalB.neutral || vocalB.shape > 0.005f) add(vocalLane(LaneSide.INCOMING, vocalB))
+        }.filter { it.knots.any { k -> (k.valueMilli ?: 0L) != 0L } }
         val shaped = voices.map { it.side }.toSet()
         // The planner's own lanes play as they were, save what the listener drew on top of them.
         return plan.copy(
             lanes = levels + voices + plan.lanes.filter {
-                it.target != Target.LEVEL && !(it.target == Target.BAND_CORE && it.side in shaped)
+                it.target != Target.LEVEL &&
+                    !(it.target == Target.VOCAL_SPLIT && it.side in shaped) &&
+                    !(it.target == Target.BAND_CORE && it.side in shaped)
             },
         )
     }
@@ -62,28 +80,39 @@ object MixCurve {
     private fun exponent(shape: Float): Double =
         2.0.pow((shape.coerceIn(0f, 1f).toDouble() * 2.0 - 1.0) * 2.0)
 
-    /** The deepest the voices go at the middle of the window, in dB. */
+    /** The deepest the voices' cut goes at the middle of its line. */
     const val VOCAL_DUCK_DB = 20.0
 
-    /** The voices' lane: flat at both edges, deepest in the middle, as far down as [depth]. */
-    private fun vocalLane(side: LaneSide, depth: Float): SeguePlan.Lane {
+    /** The voices' line: flat outside its span, deepest at its middle. */
+    private fun vocalLane(side: LaneSide, line: Line): SeguePlan.Lane {
+        val from = line.start
+        val to = line.end
+        val depth = line.shape.coerceIn(0f, 1f)
         val knots = (0..STEPS).map { i ->
             val x = i.toDouble() / STEPS
-            val db = -VOCAL_DUCK_DB * depth.coerceIn(0f, 1f) * sin(PI * x)
+            val v = if (x <= from || x >= to) 0.0 else depth * sin(PI * (x - from) / (to - from))
             SeguePlan.Knot(
                 Math.round(x * SegueFormat.T_MAX).toInt(),
-                Math.round(db * SegueFormat.VALUE_SCALE),
+                Math.round(v * SegueFormat.VALUE_SCALE),
                 KnotForm.Ramp,
             )
         }.toMutableList()
         knots[0] = knots[0].copy(form = KnotForm.Step)
-        return SeguePlan.Lane(side, Target.BAND_CORE, SegueUnit.DB, knots)
+        return SeguePlan.Lane(side, Target.VOCAL_SPLIT, SegueUnit.RATIO, knots)
     }
 
-    private fun lane(side: LaneSide, gain: (Double) -> Double): SeguePlan.Lane {
+    /** A song's fader: full until its line starts, its own bend along it, silent once it ends. */
+    private fun lane(side: LaneSide, line: Line, gain: (Double) -> Double): SeguePlan.Lane {
+        val from = line.start
+        val to = line.end
+        val outgoing = side == LaneSide.OUTGOING
         val knots = (0..STEPS).map { i ->
             val x = i.toDouble() / STEPS
-            val g = gain(x).coerceIn(0.0, 1.0)
+            val g = when {
+                x <= from -> if (outgoing) 1.0 else 0.0
+                x >= to -> if (outgoing) 0.0 else 1.0
+                else -> gain((x - from) / (to - from))
+            }.coerceIn(0.0, 1.0)
             val milli = if (g <= 0.0005) null else Math.round(20.0 * log10(g) * SegueFormat.VALUE_SCALE)
             SeguePlan.Knot(Math.round(x * SegueFormat.T_MAX).toInt(), milli, KnotForm.Ramp)
         }.toMutableList()

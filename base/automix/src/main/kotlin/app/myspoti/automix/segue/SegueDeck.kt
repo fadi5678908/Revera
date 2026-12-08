@@ -26,6 +26,7 @@ class SegueDeck(
     private val sweep = curve(Target.SWEEP_HZ); private val peak = curve(Target.SWEEP_PEAK)
     private val rise = curve(Target.RISE_HZ)
     private val bassBand = curve(Target.BASS_BAND)
+    private val vocals = curve(Target.VOCAL_SPLIT)
     private val room = curve(Target.SEND_ROOM); private val echo = curve(Target.SEND_ECHO)
     private val usesSends = room != null || echo != null
     private val otherSends = plan.lanes.any { it.side != side && (it.target == Target.SEND_ROOM || it.target == Target.SEND_ECHO) }
@@ -199,6 +200,7 @@ class SegueDeck(
         val bassGain1 = bassBand?.let { if (it.isNull(u1)) 1.0 else 10.0.pow(it.value(u1) / 20) } ?: 1.0
         val bassGain0 = if (lastBassGain.isNaN()) bassGain1 else lastBassGain
         val wantIso = if (bassBand != null && (bassGain1 < 0.999 || bassGain0 < 0.999)) 1.0 else 0.0
+        val voice0 = vocals?.value(u0) ?: 0.0; val voice1 = vocals?.value(u1) ?: 0.0
         val roomSend0 = room?.value(u0) ?: 0.0; val roomSend1 = room?.value(u1) ?: 0.0
         val echoSend0 = echo?.value(u0) ?: 0.0; val echoSend1 = echo?.value(u1) ?: 0.0
         for (i in 0 until n) {
@@ -206,6 +208,19 @@ class SegueDeck(
             val gain = g0 + (g1 - g0) * p
             val mix = filterMix + (wantFilter - filterMix) * p
             val riseNow = riseMix + (wantRise - riseMix) * p
+            // The voices' line: the middle of the image scaled down, the sides left as they were.
+            if (voice1 > 0.0 || voice0 > 0.0) {
+                val v = (voice0 + (voice1 - voice0) * p).coerceIn(0.0, 1.0)
+                if (v > 0.0001 && channels >= 2) {
+                    val base = (from + i) * channels
+                    val l = x[base].toDouble()
+                    val r = x[base + 1].toDouble()
+                    val mid = (l + r) * 0.5 * (1.0 - v)
+                    val side = (l - r) * 0.5
+                    x[base] = (mid + side).toFloat()
+                    x[base + 1] = (mid - side).toFloat()
+                }
+            }
             holdMix = if (hold) min(1.0, holdMix + holdStep) else max(0.0, holdMix - holdStep)
             isoMix = if (wantIso > isoMix) min(wantIso, isoMix + isoStep) else max(wantIso, isoMix - isoStep)
             val isoNow = isoMix

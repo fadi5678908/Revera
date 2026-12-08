@@ -15,7 +15,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The editor's lines, one pair per song ([MixCurve.shape]). */
+/** The page's four lines, one pair per song ([MixCurve.shape]). */
 class VocalLineTest {
     private fun plan() = SeguePlan(
         SeguePlan.Origin("test", "unit"),
@@ -33,25 +33,34 @@ class VocalLineTest {
 
     private fun lane(p: SeguePlan, side: LaneSide, t: Target) = p.lanes.first { it.side == side && it.target == t }
 
-    private fun shaped(musicA: Float = 0.5f, musicB: Float = 0.5f, vocalA: Float = 0f, vocalB: Float = 0f) =
-        MixCurve.shape(plan(), musicA, musicB, vocalA, vocalB)
+    private fun shaped(
+        musicA: MixCurve.Line = MixCurve.Line(),
+        musicB: MixCurve.Line = MixCurve.Line(),
+        vocalA: MixCurve.Line = MixCurve.Line(shape = 0f),
+        vocalB: MixCurve.Line = MixCurve.Line(shape = 0f),
+    ) = MixCurve.shape(plan(), musicA, musicB, vocalA, vocalB)
 
-    @Test
-    fun `no dip leaves the planner's voices alone`() {
-        val out = shaped(vocalA = 0f, vocalB = 0f)
-        assertEquals(-3_000L, lane(out, LaneSide.INCOMING, Target.BAND_CORE).knots.first().valueMilli)
-        assertTrue(out.lanes.none { it.side == LaneSide.OUTGOING && it.target == Target.BAND_CORE })
+    /** A lane's value at [x] of the window (the knot nearest it). */
+    private fun at(p: SeguePlan, side: LaneSide, t: Target, x: Float): Long? {
+        val knots = lane(p, side, t).knots
+        return knots[(x.coerceIn(0f, 1f) * (knots.size - 1)).toInt()].valueMilli
     }
 
     @Test
-    fun `the first song's dip is the first song's alone`() {
-        val out = shaped(vocalA = 1f, vocalB = 0f)
-        val mine = lane(out, LaneSide.OUTGOING, Target.BAND_CORE)
-        assertEquals(0L, mine.knots.first().valueMilli ?: -1L)
-        assertEquals(0L, mine.knots.last().valueMilli ?: -1L)
+    fun `no line of the voices leaves the planner's own alone`() {
+        val out = shaped()
+        assertEquals(-3_000L, lane(out, LaneSide.INCOMING, Target.BAND_CORE).knots.first().valueMilli)
+        assertTrue(out.lanes.none { it.target == Target.VOCAL_SPLIT })
+    }
+
+    @Test
+    fun `a voices line cuts its own song's voices, and only its own`() {
+        val out = shaped(vocalA = MixCurve.Line(shape = 1f))
+        assertEquals(0L, at(out, LaneSide.OUTGOING, Target.VOCAL_SPLIT, 0f) ?: -1L)
+        assertEquals(0L, at(out, LaneSide.OUTGOING, Target.VOCAL_SPLIT, 1f) ?: -1L)
         assertEquals(
-            -MixCurve.VOCAL_DUCK_DB * SegueFormat.VALUE_SCALE,
-            (mine.knots[mine.knots.size / 2].valueMilli ?: 0L).toDouble(),
+            SegueFormat.VALUE_SCALE.toDouble(),
+            (at(out, LaneSide.OUTGOING, Target.VOCAL_SPLIT, 0.5f) ?: 0L).toDouble(),
             1.0,
         )
         // The other song's voices still wear the planner's own lane, untouched.
@@ -59,35 +68,64 @@ class VocalLineTest {
     }
 
     @Test
-    fun `each song's dip has its own depth`() {
-        val out = shaped(vocalA = 0.25f, vocalB = 1f)
-        val a = lane(out, LaneSide.OUTGOING, Target.BAND_CORE).knots.let { it[it.size / 2].valueMilli ?: 0L }
-        val b = lane(out, LaneSide.INCOMING, Target.BAND_CORE).knots.let { it[it.size / 2].valueMilli ?: 0L }
-        assertEquals(-MixCurve.VOCAL_DUCK_DB * 0.25 * SegueFormat.VALUE_SCALE, a.toDouble(), 2.0)
-        assertEquals(-MixCurve.VOCAL_DUCK_DB * SegueFormat.VALUE_SCALE, b.toDouble(), 1.0)
+    fun `each song's voices line has its own depth`() {
+        val out = shaped(vocalA = MixCurve.Line(shape = 0.25f), vocalB = MixCurve.Line(shape = 1f))
+        assertEquals(0.25 * SegueFormat.VALUE_SCALE, (at(out, LaneSide.OUTGOING, Target.VOCAL_SPLIT, 0.5f) ?: 0L).toDouble(), 2.0)
+        assertEquals(SegueFormat.VALUE_SCALE.toDouble(), (at(out, LaneSide.INCOMING, Target.VOCAL_SPLIT, 0.5f) ?: 0L).toDouble(), 2.0)
+    }
+
+    @Test
+    fun `a line runs only where it was placed`() {
+        // The voices of the second song come in the last third of the window.
+        val out = shaped(vocalB = MixCurve.Line(from = 0.6f, to = 0.9f, shape = 1f))
+        assertEquals(0L, at(out, LaneSide.INCOMING, Target.VOCAL_SPLIT, 0.3f) ?: -1L)
+        assertEquals(0L, at(out, LaneSide.INCOMING, Target.VOCAL_SPLIT, 0.95f) ?: -1L)
+        assertTrue((at(out, LaneSide.INCOMING, Target.VOCAL_SPLIT, 0.75f) ?: 0L) > 500L)
+    }
+
+    @Test
+    fun `the music's line starts where it was placed`() {
+        // The first song holds its level until the middle, then lets go by the end.
+        val out = shaped(musicA = MixCurve.Line(from = 0.5f, to = 1f))
+        assertEquals(0L, at(out, LaneSide.OUTGOING, Target.LEVEL, 0.2f) ?: -1L)
+        assertEquals(0L, at(out, LaneSide.OUTGOING, Target.LEVEL, 0.5f) ?: -1L)
+        assertTrue((at(out, LaneSide.OUTGOING, Target.LEVEL, 0.75f) ?: 0L) < -2_000L)
+        assertEquals(null, at(out, LaneSide.OUTGOING, Target.LEVEL, 1f))
+    }
+
+    @Test
+    fun `the words can come in before the music`() {
+        // The second song's voices start at the first third; its music only at the middle.
+        val out = shaped(musicB = MixCurve.Line(from = 0.5f, to = 1f), vocalB = MixCurve.Line(from = 0f, to = 0.45f, shape = 1f))
+        assertTrue((at(out, LaneSide.INCOMING, Target.VOCAL_SPLIT, 0.2f) ?: 0L) > 500L)
+        assertEquals(null, at(out, LaneSide.INCOMING, Target.LEVEL, 0.3f))
+        assertEquals(null, at(out, LaneSide.INCOMING, Target.LEVEL, 0.5f))
+        // …and by 0.8 it is in.
+        assertTrue((at(out, LaneSide.INCOMING, Target.LEVEL, 0.8f) ?: -99_000L) > -6_000L)
     }
 
     @Test
     fun `one song's bend leaves the other song's hand-over where it was`() {
-        val base = lane(shaped(musicA = 0.5f, musicB = 0.5f), LaneSide.INCOMING, Target.LEVEL)
-        val bent = lane(shaped(musicA = 0.9f, musicB = 0.5f), LaneSide.INCOMING, Target.LEVEL)
+        val base = lane(shaped(), LaneSide.INCOMING, Target.LEVEL)
+        val bent = lane(shaped(musicA = MixCurve.Line(shape = 0.9f)), LaneSide.INCOMING, Target.LEVEL)
         assertEquals(base.knots.map { it.valueMilli }, bent.knots.map { it.valueMilli })
-        val outBase = lane(shaped(musicA = 0.5f, musicB = 0.5f), LaneSide.OUTGOING, Target.LEVEL)
-        val outBent = lane(shaped(musicA = 0.9f, musicB = 0.5f), LaneSide.OUTGOING, Target.LEVEL)
+        val outBase = lane(shaped(), LaneSide.OUTGOING, Target.LEVEL)
+        val outBent = lane(shaped(musicA = MixCurve.Line(shape = 0.9f)), LaneSide.OUTGOING, Target.LEVEL)
         assertNotEquals(outBase.knots.map { it.valueMilli }, outBent.knots.map { it.valueMilli })
         // Earlier in the window the first song is louder than it was: it holds on longer.
-        assertTrue((outBent.knots[8].valueMilli ?: 0L) > (outBase.knots[8].valueMilli ?: 0L))
+        assertTrue((outBent.knots[12].valueMilli ?: 0L) > (outBase.knots[12].valueMilli ?: 0L))
     }
 
     @Test
     fun `the second song's bend is its own too`() {
-        val late = lane(shaped(musicB = 0.9f), LaneSide.INCOMING, Target.LEVEL)
-        val early = lane(shaped(musicB = 0.1f), LaneSide.INCOMING, Target.LEVEL)
-        assertTrue((late.knots[8].valueMilli ?: 0L) < (early.knots[8].valueMilli ?: 0L))
+        val late = lane(shaped(musicB = MixCurve.Line(shape = 0.9f)), LaneSide.INCOMING, Target.LEVEL)
+        val early = lane(shaped(musicB = MixCurve.Line(shape = 0.1f)), LaneSide.INCOMING, Target.LEVEL)
+        assertTrue((late.knots[12].valueMilli ?: 0L) < (early.knots[12].valueMilli ?: 0L))
     }
 
     @Test
     fun `the plan's other lanes are kept`() {
-        assertEquals(1, shaped(vocalA = 1f, vocalB = 1f).lanes.count { it.target == Target.SHELF_BOTTOM })
+        val out = shaped(vocalA = MixCurve.Line(shape = 1f), vocalB = MixCurve.Line(shape = 1f))
+        assertEquals(1, out.lanes.count { it.target == Target.SHELF_BOTTOM })
     }
 }

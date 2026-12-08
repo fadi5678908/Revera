@@ -118,6 +118,13 @@ enum class Target(val wire: String, val unit: SegueUnit, val nullMeaning: String
     SWEEP_HZ("sweepHz", SegueUnit.HZ, "filter open", SegueFormat.SWEEP_OPEN_HZ),
     SWEEP_PEAK("sweepPeak", SegueUnit.RATIO, "neutral", 1.0),
     RISE_HZ("riseHz", SegueUnit.HZ, "filter open", SegueFormat.RISE_OPEN_HZ),
+    /**
+     * How much of the middle of the stereo image is taken out, 0 … 1: the words sit there in nearly
+     * every mix, so a ratio of 1 leaves the sides (what is left of the voices is what was doubled
+     * wide). Not source separation — the stereo image's own centre — but a real cut of the voices,
+     * where [BAND_CORE] was a bell around one frequency.
+     */
+    VOCAL_SPLIT("vocalSplit", SegueUnit.RATIO, "neutral", 0.0),
     SEND_ROOM("sendRoom", SegueUnit.RATIO, "no send", 0.0),
     SEND_ECHO("sendEcho", SegueUnit.RATIO, "no send", 0.0),
 }

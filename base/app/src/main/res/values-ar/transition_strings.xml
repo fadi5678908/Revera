@@ -33,7 +33,7 @@
     <string name="transition_music">الموسيقى</string>
     <string name="transition_vocals">الكلمات</string>
     <string name="transition_vocals_flat">بلا خفض</string>
-    <string name="transition_curve_hint">كل خط لأغنيته وحدها</string>
+    <string name="transition_curve_hint">طرفا كل خط لموضعه · وسطه لانحنائه أو لخفض الكلمات</string>
     <!-- الأغنيتان، كما يسمّيهما السطر تحت الموجة. -->
     <string name="transition_song_one">١</string>
     <string name="transition_song_two">٢</string>

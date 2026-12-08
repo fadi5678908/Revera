@@ -17,14 +17,17 @@ data class MixEdit(
     val preset: Preset = Preset.AUTO,
     /** The window's length in bars of the outgoing song. */
     val bars: Int = 8,
-    /** The first song's own bend of its hand-over: 0 lets go early, 1 holds on longer, 0.5 is equal power. */
-    val curveA: Float = 0.5f,
-    /** The second song's own bend of its entry, read the same way. */
-    val curveB: Float = 0.5f,
-    /** The first song's voices: how far their band drops at the middle of the window, 0 … 1. */
-    val vocalA: Float = 0f,
-    /** The second song's voices, its own line. */
-    val vocalB: Float = 0f,
+    /**
+     * The first song's music line: where its hand-over starts and ends in the window, and its bend
+     * (0.5 is equal power, below lets go early, above holds on longer).
+     */
+    val musicA: app.myspoti.automix.MixCurve.Line = app.myspoti.automix.MixCurve.Line(),
+    /** The second song's music line, its own start, end and bend. */
+    val musicB: app.myspoti.automix.MixCurve.Line = app.myspoti.automix.MixCurve.Line(),
+    /** The first song's voices line: its span, and how far the middle of the image is cut (0 … 1). */
+    val vocalA: app.myspoti.automix.MixCurve.Line = app.myspoti.automix.MixCurve.Line(shape = 0f),
+    /** The second song's voices line. */
+    val vocalB: app.myspoti.automix.MixCurve.Line = app.myspoti.automix.MixCurve.Line(shape = 0f),
     /** Where the outgoing song's part begins and ends, as shares of its length (0 … 1). */
     val aIn: Float = 0f,
     val aOut: Float = 1f,
@@ -38,8 +41,8 @@ data class MixEdit(
 
     /** Nothing of the listener's own: the entry is dropped and the planner decides alone. */
     val isDefault: Boolean
-        get() = preset == Preset.AUTO && curveA == 0.5f && curveB == 0.5f &&
-            vocalA == 0f && vocalB == 0f && bars == 8 && !windowSet
+        get() = preset == Preset.AUTO && musicA == NEUTRAL_MUSIC && musicB == NEUTRAL_MUSIC &&
+            vocalA == NEUTRAL_VOICES && vocalB == NEUTRAL_VOICES && bars == 8 && !windowSet
 
     /**
      * The presets of the editor, as the official transition page lists them. [AUTO] is no setting
@@ -62,6 +65,9 @@ data class MixEdit(
     /** The lengths the editor offers, in bars. */
     companion object {
         val BARS = listOf(2, 4, 8, 16)
+        /** A line across the whole window: no setting of the listener's own. */
+        val NEUTRAL_MUSIC = app.myspoti.automix.MixCurve.Line()
+        val NEUTRAL_VOICES = app.myspoti.automix.MixCurve.Line(shape = 0f)
     }
 }
 
@@ -126,11 +132,12 @@ object MixEdits {
                 map[k] = MixEdit(
                     preset = MixEdit.Preset.of(e.optString("preset")),
                     bars = e.optInt("bars", 8).coerceIn(1, 32),
-                    // An entry kept before the songs had a line each carries one value for both.
-                    curveA = e.optDouble("curveA", e.optDouble("curve", 0.5)).toFloat().coerceIn(0f, 1f),
-                    curveB = e.optDouble("curveB", e.optDouble("curve", 0.5)).toFloat().coerceIn(0f, 1f),
-                    vocalA = e.optDouble("vocalA", e.optDouble("vocalDuck", 0.0)).toFloat().coerceIn(0f, 1f),
-                    vocalB = e.optDouble("vocalB", e.optDouble("vocalDuck", 0.0)).toFloat().coerceIn(0f, 1f),
+                    // An entry kept before the songs had a line each carries one number: that bend
+                    // (or that depth) across the whole window.
+                    musicA = line(e, "musicA", "curveA", "curve", MixEdit.NEUTRAL_MUSIC),
+                    musicB = line(e, "musicB", "curveB", "curve", MixEdit.NEUTRAL_MUSIC),
+                    vocalA = line(e, "vocalA", "vocalA", "vocalDuck", MixEdit.NEUTRAL_VOICES),
+                    vocalB = line(e, "vocalB", "vocalB", "vocalDuck", MixEdit.NEUTRAL_VOICES),
                     aIn = e.optDouble("aIn", 0.0).toFloat().coerceIn(0f, 1f),
                     aOut = e.optDouble("aOut", 1.0).toFloat().coerceIn(0f, 1f),
                     bIn = e.optDouble("bIn", 0.0).toFloat().coerceIn(0f, 1f),
@@ -173,14 +180,38 @@ object MixEdits {
     /** How many songs have an edit of their own (the settings page's count). */
     fun count(): Int = synchronized(lock) { read().size }
 
+    /** One line as it is kept: its span and its shape. */
+    private fun lineJson(l: app.myspoti.automix.MixCurve.Line) = JSONObject()
+        .put("from", l.from.toDouble()).put("to", l.toDouble()).put("shape", l.shape.toDouble())
+
+    /** A line read back, or the single number an older entry kept under [legacy] (or [older]). */
+    private fun line(
+        o: JSONObject,
+        key: String,
+        legacy: String,
+        older: String,
+        fallback: app.myspoti.automix.MixCurve.Line,
+    ): app.myspoti.automix.MixCurve.Line {
+        o.optJSONObject(key)?.let { j ->
+            return app.myspoti.automix.MixCurve.Line(
+                from = j.optDouble("from", 0.0).toFloat().coerceIn(0f, 1f),
+                to = j.optDouble("to", 1.0).toFloat().coerceIn(0f, 1f),
+                shape = j.optDouble("shape", fallback.shape.toDouble()).toFloat().coerceIn(0f, 1f),
+            )
+        }
+        val n = if (o.has(legacy)) o.optDouble(legacy).takeIf { !it.isNaN() }
+        else if (o.has(older)) o.optDouble(older).takeIf { !it.isNaN() } else null
+        return if (n != null) app.myspoti.automix.MixCurve.Line(shape = n.toFloat().coerceIn(0f, 1f)) else fallback
+    }
+
     private fun write(map: Map<String, MixEdit>) = synchronized(lock) {
         val f = file ?: return@synchronized
         runCatching {
             val o = JSONObject()
             map.forEach { (k, e) ->
                 o.put(k, JSONObject().put("preset", e.preset.wire).put("bars", e.bars)
-                    .put("curveA", e.curveA.toDouble()).put("curveB", e.curveB.toDouble())
-                    .put("vocalA", e.vocalA.toDouble()).put("vocalB", e.vocalB.toDouble())
+                    .put("musicA", lineJson(e.musicA)).put("musicB", lineJson(e.musicB))
+                    .put("vocalA", lineJson(e.vocalA)).put("vocalB", lineJson(e.vocalB))
                     .put("aIn", e.aIn.toDouble()).put("aOut", e.aOut.toDouble())
                     .put("bIn", e.bIn.toDouble()).put("bOut", e.bOut.toDouble())
                     .put("at", e.savedAtMs))
