@@ -28,7 +28,7 @@
     <string name="transition_music">Music</string>
     <string name="transition_vocals">Vocals</string>
     <string name="transition_vocals_flat">flat</string>
-    <string name="transition_curve_hint">each line is its own song's</string>
+    <string name="transition_curve_hint">each line belongs to its own song</string>
     <!-- The two songs of a pair, as the legend names them. -->
     <string name="transition_song_one">1</string>
     <string name="transition_song_two">2</string>
