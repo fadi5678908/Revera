@@ -40,6 +40,10 @@
     <!-- What the two points will do, and why the player may not mix this pair. -->
     <string name="transition_plan_line">Mix: the last %1$d bars — starts %2$s, ends %3$s · the second song comes in at %4$s</string>
     <string name="transition_why_local_ready">Both songs are the app’s own (downloaded or phone files). Press Preview to hear this transition now; played from a list, the app mixes it the same way.</string>
+    <!-- The one switch the page depends on. -->
+    <string name="transition_automix_off_title">AutoMix is off</string>
+    <string name="transition_automix_off_body">Nothing is mixed between songs until it is on.</string>
+    <string name="transition_automix_off_action">Turn it on</string>
     <string name="transition_why_off">AutoMix is off: Settings › Transitions.</string>
     <string name="transition_why_spotify">The song now plays from Spotify, whose audio the app does not have to mix; download the two songs or use local files to hear the transition.</string>
     <string name="transition_why_cast">The sound is on a Cast device: it is mixed there, not here.</string>

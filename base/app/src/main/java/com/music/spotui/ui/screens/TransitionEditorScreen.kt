@@ -249,6 +249,8 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
             delay(33)
         }
         scrub = 0f
+        // A little past the window: a mix that lands on the next downbeat must not be cut.
+        delay(3_000)
         stopPreview()
     }
 
@@ -271,6 +273,14 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
         )
 
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            // The one switch the whole page depends on: with AutoMix off nothing is mixed at all,
+            // and it lives in the settings. Here it is, one tap away.
+            if (!com.music.spotui.automix.AutoMix.on) {
+                AutoMixOffCard {
+                    com.music.spotui.automix.AutoMix.set(true)
+                    runCatching { com.music.spotui.di.LocalPlayer.autoMixSettingsChanged() }
+                }
+            }
             SongSection(
                 song = a,
                 bpm = bpmA,
@@ -1032,6 +1042,41 @@ private fun MixStatusLine(edit: MixEdit, bpmA: Int?, a: SongsModel, b: SongsMode
                 fontSize = 11.sp,
             )
         }
+    }
+}
+
+/** AutoMix off: the page's one blocking switch, with the tap that turns it on. */
+@Composable
+private fun AutoMixOffCard(onEnable: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF241C0E))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                stringResource(R.string.transition_automix_off_title),
+                color = Color(0xFFF0C24A), fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            )
+            Text(
+                stringResource(R.string.transition_automix_off_body),
+                color = Color(0xFFBFBFBF), fontSize = 11.sp,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            stringResource(R.string.transition_automix_off_action),
+            color = Color(0xFF0E0E0E), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(SaveGreen)
+                .clickable { onEnable() }
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+        )
     }
 }
 

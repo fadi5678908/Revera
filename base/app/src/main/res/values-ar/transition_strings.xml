@@ -40,6 +40,10 @@
     <!-- ما ستفعله النقطتان، ولماذا قد لا يمزج المشغّل هذا الزوج. -->
     <string name="transition_plan_line">المزج: آخر %1$d بار — يبدأ %2$s وينتهي %3$s · تدخل الثانية من %4$s</string>
     <string name="transition_why_local_ready">الأغنيتان على الجهاز (منزّلتان أو ملفّان محليّان). اضغط «معاينة» لتسمع الانتقال الآن — وعند تشغيلهما من قائمة، يمزجهما التطبيق بالطريقة نفسها.</string>
+    <!-- المعاينة/التحذير: المفتاح الوحيد الذي يوقف كل شيء. -->
+    <string name="transition_automix_off_title">المزج التلقائي متوقف</string>
+    <string name="transition_automix_off_body">لن يُسمع أي انتقال بين الأغاني حتى تشغيله.</string>
+    <string name="transition_automix_off_action">تشغيله</string>
     <string name="transition_why_off">المزج التلقائي متوقف: الإعدادات ← الانتقالات.</string>
     <string name="transition_why_spotify">الأغنية الآن تُشغَّل من Spotify، ولا يملك التطبيق صوتها ليمزجه؛ نزّل الأغنيتين أو استخدم ملفات محلية ليُسمع الانتقال.</string>
     <string name="transition_why_cast">الصوت على جهاز Cast: يُمزج هناك لا هنا.</string>
