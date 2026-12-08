@@ -527,11 +527,12 @@ private fun WaveWindow(
     val left = 0.5f - half
     val right = 0.5f + half
     val editable = edit.preset == MixEdit.Preset.CUSTOM
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    // Named apart: inside the canvas `density` is the drawing's own, a Float.
+    val localDensity = androidx.compose.ui.platform.LocalDensity.current
     BoxWithConstraintsCompat(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         val wPx = constraints.maxWidth.toFloat()
-        val hPx = with(density) { WAVE_HEIGHT.toPx() }
-        fun dp(v: Float) = with(density) { v.dp.toPx() }
+        val hPx = with(localDensity) { WAVE_HEIGHT.toPx() }
+        fun dp(v: Float) = with(localDensity) { v.dp.toPx() }
         val geom = waveGeometry(wPx, hPx, { v -> dp(v) }, left, right, edit.curve, edit.vocalDuck)
         val live = rememberUpdatedState(geom)
         Box(Modifier.fillMaxWidth()) {
@@ -755,7 +756,7 @@ private fun CurveLegend(curve: Float, duck: Float) {
         Spacer(Modifier.width(4.dp))
         Text(
             if (duck <= 0.005f) stringResource(R.string.transition_vocals_flat)
-            else "−" + (duck * com.music.spotui.automix.MixCurve.VOCAL_DUCK_DB).roundToInt() + " dB",
+            else "−" + (duck * app.myspoti.automix.MixCurve.VOCAL_DUCK_DB).roundToInt() + " dB",
             color = Muted, fontSize = 11.sp,
         )
         Spacer(Modifier.weight(1f))
