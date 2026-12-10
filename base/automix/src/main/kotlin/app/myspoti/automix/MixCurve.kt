@@ -45,6 +45,37 @@ object MixCurve {
         val neutral: Boolean get() = start <= 0.001f && end >= 0.999f
     }
 
+    /**
+     * The four lines as something the player's own faders can follow — what plays when the deck has
+     * no plan for the pair (or the engine refuses there): the music lines then shape the crossfade
+     * instead of the equal-power blend of the preset.
+     */
+    class Lines(val musicA: Line, val musicB: Line, val vocalA: Line, val vocalB: Line) {
+        val neutral: Boolean get() = musicA.neutral && musicB.neutral
+        companion object {
+            val NONE = Lines(Line(), Line(), Line(shape = 0f), Line(shape = 0f))
+        }
+    }
+
+    /**
+     * A song's music at [x] (0 … 1 of the window) along its line: full before the line starts, its
+     * own bend along it, silent once it ends. The same numbers [shape] writes into a lane.
+     */
+    fun level(x: Double, line: Line, outgoing: Boolean): Double {
+        val from = line.start.toDouble()
+        val to = line.end.toDouble()
+        val t = x.coerceIn(0.0, 1.0)
+        val g = when {
+            t <= from -> if (outgoing) 1.0 else 0.0
+            t >= to -> if (outgoing) 0.0 else 1.0
+            else -> {
+                val u = ((t - from) / (to - from)).coerceIn(0.0, 1.0)
+                if (outgoing) cos(PI / 2 * u.pow(exponent(line.shape))) else sin(PI / 2 * u.pow(exponent(line.shape)))
+            }
+        }
+        return g.coerceIn(0.0, 1.0)
+    }
+
     fun reshape(plan: SeguePlan, shape: Float): SeguePlan =
         shape(plan, Line(shape = shape), Line(shape = shape), Line(shape = 0f), Line(shape = 0f))
 

@@ -67,6 +67,7 @@ object MixWindow {
         durationB: Double,
         minExit: Double = 0.0,
         entryFloor: Double = 0.0,
+        lines: MixCurve.Lines? = null,
     ): MixPlan {
         val w = span(aIn, aOut, bIn, bOut, durationA, durationB) ?: return plan
         val end = if (w.endA < durationA - 0.05) w.endA else plan.exitA + plan.length
@@ -97,6 +98,8 @@ object MixWindow {
             matchA = plan.matchA,
             filtered = plan.filtered,
             segue = kept,
+            // Played by the faders (no deck, or a deck dropped above): the drawing still shapes it.
+            lines = if (kept == null) lines else null,
         )
     }
 
@@ -117,6 +120,7 @@ object MixWindow {
         entryFloor: Double = 0.0,
         maxLength: Double = 6.0,
         minExit: Double = 0.0,
+        lines: MixCurve.Lines? = null,
     ): MixPlan? {
         val w = span(aIn, aOut, bIn, bOut, durationA, durationB) ?: return null
         val end = if (w.endA < durationA - 0.05) w.endA else durationA
@@ -127,7 +131,7 @@ object MixWindow {
         if (exit < minExit) return null
         return MixPlan(
             MixPlan.Style.FADE, exit, entry, length, 1.0, 0, 0.5, 0.1, 1.0, 0.0,
-            "fade: the listener's window",
+            "fade: the listener's window", lines = lines,
         )
     }
 

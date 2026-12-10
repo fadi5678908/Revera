@@ -901,6 +901,7 @@ object LocalPlayer {
             app.myspoti.automix.MixWindow.apply(
                 fade, e.aIn, e.aOut, e.bIn, e.bOut,
                 durationA = dur / 1000.0, durationB = durB, minExit = late, entryFloor = bEntry,
+                lines = linesOf(e),
             )
         } ?: fade
         // A cut too short (or too close) for even that fade: the window's own fade over what is left.
@@ -926,10 +927,15 @@ object LocalPlayer {
         val f = app.myspoti.automix.MixWindow.fade(
             edit.aIn, edit.aOut, edit.bIn, edit.bOut,
             durationA = durationA, durationB = durationB, entryFloor = entryFloor, minExit = minExit,
+            lines = linesOf(edit),
         )
         if (f != null) com.music.spotui.automix.AutoMix.journal("the listener's window, played as the player's own fade: $f")
         return f
     }
+
+    /** The listener's four drawn lines, for a mix the player's own faders play (no deck). */
+    private fun linesOf(edit: com.music.spotui.data.local.MixEdit): app.myspoti.automix.MixCurve.Lines =
+        app.myspoti.automix.MixCurve.Lines(edit.musicA, edit.musicB, edit.vocalA, edit.vocalB)
 
     /** A data plan being worked out away from the main thread: weighing the candidates takes long enough to be felt there. */
     private class SegueWork(val ra: app.myspoti.automix.TrackAnalysis, val rb: app.myspoti.automix.TrackAnalysis,
@@ -1020,6 +1026,7 @@ object LocalPlayer {
         val windowed = app.myspoti.automix.MixWindow.apply(
             plan, edit.aIn, edit.aOut, edit.bIn, edit.bOut,
             durationA = ra.duration, durationB = rb.duration, entryFloor = rb.contentStart,
+            lines = linesOf(edit),
         )
         if (windowed !== plan) {
             com.music.spotui.automix.AutoMix.journal("window A ${edit.aIn}-${edit.aOut} B ${edit.bIn}-${edit.bOut}: exit ${windowed.exitA} entry ${windowed.entryB}")
