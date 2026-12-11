@@ -51,7 +51,7 @@ data class SeguePlan(
      * millionths of the window from its start instead. A listener's own repeat is written that way:
      * it marks a stretch of the *window*, and each song reads it in its own timeline, so it lands
      * where it was drawn even after the window moves (the editor's cut, [MixWindow]'s retime) and
-     * both decks repeat it, not just the outgoing one.
+     * the decks read it, each in its own timeline — the one [side] names, or both.
      */
     data class Gesture(
         val kind: GestureKind,
@@ -59,6 +59,8 @@ data class SeguePlan(
         val units: Int,
         val count: Int = 0,
         val share: Boolean = false,
+        /** Which song a window-placed repeat holds; null (a planner's gesture) is the outgoing one. */
+        val side: LaneSide? = null,
     )
 
     fun side(which: LaneSide): Side = if (which == LaneSide.OUTGOING) outgoing else incoming

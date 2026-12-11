@@ -67,6 +67,7 @@ import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.data.local.MixEdit
+import com.music.spotui.data.local.MixLoop
 import com.music.spotui.data.local.MixEdits
 import app.myspoti.engine.R
 import kotlinx.coroutines.delay
@@ -309,8 +310,19 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
             // The chip straddles the panel's foot, so the room for it comes before anything else.
             Spacer(Modifier.height(22.dp))
             if (edit.preset == MixEdit.Preset.CUSTOM) {
+                LoopRow(
+                    label = stringResource(R.string.transition_song_one),
+                    dot = Orange,
+                    spec = edit.loopA,
+                    onChange = { change(edit.copy(loopA = it)) },
+                )
+                LoopRow(
+                    label = stringResource(R.string.transition_song_two),
+                    dot = Blue,
+                    spec = edit.loopB,
+                    onChange = { change(edit.copy(loopB = it)) },
+                )
                 CurveLegend(edit)
-                LoopRow(edit = edit, onChange = { change(it) })
             }
             if (b != null) {
                 SongSection(
@@ -581,22 +593,43 @@ private fun KeyBadge(key: Pair<Int, Boolean>) {
     )
 }
 
-/** The window's height, and the room its drawing keeps at either end. */
-private val WAVE_HEIGHT = 258.dp
-private val WAVE_EDGE = 12.dp
+/** The window's height: two panels, one for each song, and the gap between them. */
+private val WAVE_HEIGHT = 300.dp
+
+/**
+ * One song's own half of the window, in the canvas' pixels: its music from the top down to the
+ * floor, and under the floor the strip its voices are cut in. The two songs share no pixel, so
+ * their lines never fight for the same grip.
+ */
+private class PanelGeom(val top: Float, val bottom: Float) {
+    /** The floor of the music: the voices' strip lies under it. */
+    val floor: Float get() = top + (bottom - top) * 0.64f
+
+    /** How deep a voices line may cut. */
+    val depth: Float get() = (bottom - floor).coerceAtLeast(1f)
+
+    /** A music level (1 whole, 0 silent) in pixels, from the panel's top down to its floor. */
+    fun y(level: Float): Float = floor + (top - floor) * level.coerceIn(0f, 1f)
+
+    /** A voices cut (0 flat, 1 deepest) in pixels, from the floor down. */
+    fun voiceY(cut: Float): Float = floor + depth * cut.coerceIn(0f, 1f)
+
+    /** The finger's height, read back as a music level. */
+    fun levelAt(y: Float): Float = ((floor - y) / (floor - top).coerceAtLeast(1f)).coerceIn(0f, 1f)
+
+    /** The finger's height, read back as a voices cut. */
+    fun depthAt(y: Float): Float = ((y - floor) / depth).coerceIn(0f, 1f)
+}
 
 /** One line's three grips, in the canvas' pixels: its start, its middle (its shape), its end. */
 private class LineGeom(val start: Offset, val mid: Offset, val end: Offset)
 
-/** Where the window's lines sit, in the canvas' pixels: the same numbers draw and catch them. */
+/** Where the two panels and their four lines sit: the same numbers draw them and catch them. */
 private class WaveGeom(
     val l: Float,
     val r: Float,
-    val top: Float,
-    val bottom: Float,
-    val creamTop: Float,
-    val creamH: Float,
-    val range: Float,
+    val a: PanelGeom,
+    val b: PanelGeom,
     val musicA: LineGeom,
     val musicB: LineGeom,
     val vocalA: LineGeom,
@@ -612,17 +645,11 @@ private const val GRIPS = 8
 /** Points a line may hold: enough to draw a shape, few enough to still catch one with a thumb. */
 private const val MAX_POINTS = 4
 
-/** The repeat's two ends, named outside the grips' own numbering. */
-private const val LOOP_A = 100
-private const val LOOP_B = 101
-
-/** The four lines in the order the window counts them, each with whether it is a voices line. */
-private fun linesOf(e: MixEdit): List<Pair<app.myspoti.automix.MixCurve.Line, Boolean>> = listOf(
-    e.musicA to false,
-    e.musicB to false,
-    e.vocalA to true,
-    e.vocalB to true,
-)
+/** The repeats' ends, named outside the grips' own numbering: the first song's A and B, the second's. */
+private const val LOOP_1A = 100
+private const val LOOP_1B = 101
+private const val LOOP_2A = 102
+private const val LOOP_2B = 103
 
 /** The edit with one of those four lines replaced. */
 private fun withLine(e: MixEdit, index: Int, line: app.myspoti.automix.MixCurve.Line): MixEdit = when (index) {
@@ -648,48 +675,66 @@ private fun withPoint(
     return line.copy(points = points)
 }
 
-/** Where a point of a line sits, in the canvas' pixels: a music level from the floor, a cut from flat. */
-private fun pointPx(
-    g: WaveGeom,
-    line: app.myspoti.automix.MixCurve.Line,
-    p: app.myspoti.automix.MixCurve.Point,
-    voices: Boolean,
-): Offset {
-    val x = g.l + (g.r - g.l) * p.x.coerceIn(0f, 1f)
-    val y = if (voices) g.creamTop + g.creamH * 0.5f + g.range * p.y.coerceIn(0f, 1f)
-    else g.top + (g.bottom - g.top) * (1f - p.y.coerceIn(0f, 1f))
+/** One of the four lines with the panel it lives in and the grips it has there. */
+private class LineRef(
+    val line: app.myspoti.automix.MixCurve.Line,
+    val voices: Boolean,
+    val panel: PanelGeom,
+    val geom: LineGeom,
+)
+
+/** The four lines with their panels: the first song's music and voices above, the second's below. */
+private fun refsOf(e: MixEdit, g: WaveGeom): List<LineRef> = listOf(
+    LineRef(e.musicA, false, g.a, g.musicA),
+    LineRef(e.musicB, false, g.b, g.musicB),
+    LineRef(e.vocalA, true, g.a, g.vocalA),
+    LineRef(e.vocalB, true, g.b, g.vocalB),
+)
+
+/** Where a point of a line sits, in the canvas' pixels: a level up its panel, or a cut down it. */
+private fun pointPx(g: WaveGeom, ref: LineRef, p: app.myspoti.automix.MixCurve.Point): Offset {
+    val x = shareX(g, p.x)
+    val y = if (ref.voices) ref.panel.voiceY(p.y) else ref.panel.y(p.y)
     return Offset(x, y)
 }
 
-/** The grip nearest the finger: a line's end, its middle, one of its points, or the repeat's ends. */
+/** A share of the window, along the canvas. */
+private fun shareX(g: WaveGeom, t: Float): Float = g.l + (g.r - g.l) * t.coerceIn(0f, 1f)
+
+/** The grip nearest the finger: a line's end, its middle, one of its points, or a repeat's ends. */
 private fun nearestGrip(x: Float, y: Float, g: WaveGeom, e: MixEdit, near: Float): Int {
-    val geoms = listOf(g.musicA, g.musicB, g.vocalA, g.vocalB)
     var best = 0
     var bestD = near
-    linesOf(e).forEachIndexed { i, (line, voices) ->
-        val geom = geoms[i]
+    refsOf(e, g).forEachIndexed { i, ref ->
         val grips = buildList {
-            add(0 to geom.start)
+            add(0 to ref.geom.start)
             // A line with points has no middle grip: the points are its shape now.
-            if (line.points.isEmpty()) add(1 to geom.mid)
-            add(2 to geom.end)
-            line.points.forEachIndexed { k, p -> if (k < MAX_POINTS) add(3 + k to pointPx(g, line, p, voices)) }
+            if (ref.line.points.isEmpty()) add(1 to ref.geom.mid)
+            add(2 to ref.geom.end)
+            ref.line.points.forEachIndexed { k, p -> if (k < MAX_POINTS) add(3 + k to pointPx(g, ref, p)) }
         }
         for ((slot, p) in grips) {
             val d = dist(x, y, p.x, p.y)
             if (d <= bestD) { bestD = d; best = i * GRIPS + slot + 1 }
         }
     }
-    if (e.loopOn) {
-        for ((slot, f) in listOf(LOOP_A to e.loopFrom, LOOP_B to e.loopTo)) {
-            val d = dist(x, y, g.l + (g.r - g.l) * f.coerceIn(0f, 1f), g.top)
-            if (d <= bestD) { bestD = d; best = slot }
-        }
+    // Each repeat's two ends sit on its own panel's top edge, where nothing else is gripped.
+    fun reach(px: Float, py: Float, code: Int) {
+        val d = dist(x, y, px, py)
+        if (d <= bestD) { bestD = d; best = code }
+    }
+    if (e.loopA.on) {
+        reach(shareX(g, e.loopA.start), g.a.top, LOOP_1A)
+        reach(shareX(g, e.loopA.end), g.a.top, LOOP_1B)
+    }
+    if (e.loopB.on) {
+        reach(shareX(g, e.loopB.start), g.b.top, LOOP_2A)
+        reach(shareX(g, e.loopB.end), g.b.top, LOOP_2B)
     }
     return best
 }
 
-/** A long press on a line puts a point on it, at the height of the finger. */
+/** A long press on a line puts a point on it, at the height of the finger — on that song's panel. */
 private fun addPointAt(
     p: Offset,
     g: WaveGeom,
@@ -702,27 +747,24 @@ private fun addPointAt(
 ) {
     val span = (right - left).coerceAtLeast(0.01f)
     val at = ((p.x / width.coerceAtLeast(1f) - left) / span).coerceIn(0f, 1f)
-    val creamMid = g.creamTop + g.creamH * 0.5f
     var bestIndex = -1
     var bestD = near
-    linesOf(e).forEachIndexed { i, (line, voices) ->
-        if (at <= line.start + 0.02f || at >= line.end - 0.02f) return@forEachIndexed
-        val d = if (voices) {
-            kotlin.math.abs(p.y - (creamMid + g.range * app.myspoti.automix.MixCurve.voiceDepth(at.toDouble(), line).toFloat()))
+    refsOf(e, g).forEachIndexed { i, ref ->
+        if (at <= ref.line.start + 0.02f || at >= ref.line.end - 0.02f) return@forEachIndexed
+        val d = if (ref.voices) {
+            kotlin.math.abs(p.y - ref.panel.voiceY(app.myspoti.automix.MixCurve.voiceDepth(at.toDouble(), ref.line).toFloat()))
         } else {
-            val level = app.myspoti.automix.MixCurve.level(at.toDouble(), line, outgoing = i == 0).toFloat()
-            kotlin.math.abs(p.y - (g.top + (g.bottom - g.top) * (1f - level)))
+            kotlin.math.abs(p.y - ref.panel.y(app.myspoti.automix.MixCurve.level(at.toDouble(), ref.line, outgoing = i == 0).toFloat()))
         }
         if (d < bestD) { bestD = d; bestIndex = i }
     }
     if (bestIndex < 0) return
-    val (line, voices) = linesOf(e)[bestIndex]
-    if (line.points.size >= MAX_POINTS) return
-    val level = (1f - (p.y - g.top) / (g.bottom - g.top).coerceAtLeast(1f)).coerceIn(0f, 1f)
-    val cut = ((p.y - creamMid) / g.range.coerceAtLeast(1f)).coerceIn(0f, 1f)
-    val x = at.coerceIn(line.start + 0.01f, line.end - 0.01f)
-    val point = app.myspoti.automix.MixCurve.Point(x, if (voices) cut else level)
-    onChange(withLine(e, bestIndex, line.copy(points = line.points + point)))
+    val ref = refsOf(e, g)[bestIndex]
+    if (ref.line.points.size >= MAX_POINTS) return
+    val value = if (ref.voices) ref.panel.depthAt(p.y) else ref.panel.levelAt(p.y)
+    val x = at.coerceIn(ref.line.start + 0.01f, ref.line.end - 0.01f)
+    val point = app.myspoti.automix.MixCurve.Point(x, value)
+    onChange(withLine(e, bestIndex, ref.line.copy(points = ref.line.points + point)))
 }
 
 /** Two taps on a point take it off its line. */
@@ -730,28 +772,27 @@ private fun removePointAt(p: Offset, g: WaveGeom, e: MixEdit, near: Float, onCha
     var bestIndex = -1
     var bestK = -1
     var bestD = near
-    linesOf(e).forEachIndexed { i, (line, voices) ->
-        line.points.forEachIndexed { k, pt ->
-            val q = pointPx(g, line, pt, voices)
+    refsOf(e, g).forEachIndexed { i, ref ->
+        ref.line.points.forEachIndexed { k, pt ->
+            val q = pointPx(g, ref, pt)
             val d = dist(p.x, p.y, q.x, q.y)
             if (d <= bestD) { bestD = d; bestIndex = i; bestK = k }
         }
     }
     if (bestIndex < 0) return
-    val line = linesOf(e)[bestIndex].first
+    val line = refsOf(e, g)[bestIndex].line
     onChange(withLine(e, bestIndex, line.copy(points = line.points.filterIndexed { k, _ -> k != bestK })))
 }
 
 /**
- * The window between the two songs: the outgoing song's levels rise from the floor of each band and
- * the incoming one's hang from its ceiling, a cream lane of the middle band between them, the
- * window's two cyan boxes, and the two lines the Custom preset hands the listener.
+ * The window between the two songs, drawn as one panel per song: the first song's above — its waves
+ * rising from its floor, its music line from the top down, its voices' strip under the floor — and
+ * the second's below with the same three of its own. Nothing is shared between the panels: not a
+ * line, not a grip, not a repeat, so a thumb on one song can never move the other.
  *
- * Those lines are not a drawing, and neither song's are shared. Each song has a music line and a
- * voices line, and each line is placed: its two ends are grips dragged along the window, and its
- * middle is a grip dragged up or down for its bend (the music) or its cut (the voices). So a song's
- * words can come in before its music, or after it, and either can start anywhere in the window
- * (see [app.myspoti.automix.MixCurve.shape]).
+ * Custom hands the listener those lines: ends dragged along the window, a middle dragged for the
+ * bend (the music) or the cut (the voices), a long press for a point of their own. Each song's
+ * repeat is drawn on its own panel's top edge, with A and B at the two ends of the stretch.
  */
 @Composable
 private fun WaveWindow(
@@ -764,7 +805,7 @@ private fun WaveWindow(
     onScrub: (Float) -> Unit,
     onTogglePreview: () -> Unit,
     onPickBars: (Int) -> Unit,
-    /** Everything the window itself changes: a line's ends or shape, a point on it, the repeat. */
+    /** Everything the window itself changes: a line's ends or shape, a point on it, a repeat. */
     onChange: (MixEdit) -> Unit,
     pillText: String,
 ) {
@@ -778,10 +819,7 @@ private fun WaveWindow(
         val wPx = constraints.maxWidth.toFloat()
         val hPx = with(localDensity) { WAVE_HEIGHT.toPx() }
         fun dp(v: Float) = with(localDensity) { v.dp.toPx() }
-        val geom = waveGeometry(
-            wPx, hPx, { v -> dp(v) }, left, right,
-            edit.musicA, edit.musicB, edit.vocalA, edit.vocalB,
-        )
+        val geom = waveGeometry(wPx, hPx, { v -> dp(v) }, left, right, edit)
         val live = rememberUpdatedState(geom)
         val liveEdit = rememberUpdatedState(edit)
         Box(Modifier.fillMaxWidth()) {
@@ -791,8 +829,8 @@ private fun WaveWindow(
                     .height(WAVE_HEIGHT)
                     .clip(RoundedCornerShape(14.dp))
                     .background(CanvasFill)
-                    // A grip under the finger moves that line (or one of its points); anywhere else
-                    // scrubs the window. Four lines of up to four points each, and the repeat's ends.
+                    // A grip under the finger moves that song's line (or one of its points);
+                    // anywhere else scrubs the window.
                     .pointerInput(left, right, editable) {
                         var grab = 0
                         detectDragGestures(
@@ -805,24 +843,28 @@ private fun WaveWindow(
                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                 val span = (right - left).coerceAtLeast(0.01f)
                                 val at = ((change.position.x / w - left) / span).coerceIn(0f, 1f)
-                                val y = change.position.y
-                                val h = (g.bottom - g.top).coerceAtLeast(1f)
-                                // A middle grip reads the finger as the line's own shape where it sits.
-                                val level = (1f - (y - g.top) / h).coerceIn(0.02f, 1f)
-                                val cut = ((y - g.creamTop - g.creamH * 0.5f) / g.range.coerceAtLeast(1f)).coerceIn(0f, 1f)
                                 when {
-                                    // The repeat: its two ends, kept apart by a stretch that can be heard.
-                                    grab == LOOP_A -> onChange(e.copy(loopFrom = at.coerceAtMost(e.loopTo - MIN_SPAN).coerceAtLeast(0f)))
-                                    grab == LOOP_B -> onChange(e.copy(loopTo = at.coerceAtLeast(e.loopFrom + MIN_SPAN).coerceAtMost(1f)))
+                                    // Each repeat's two ends, kept apart by a stretch that can be heard.
+                                    grab == LOOP_1A ->
+                                        onChange(e.copy(loopA = e.loopA.copy(from = at.coerceAtMost(e.loopA.to - MIN_SPAN).coerceAtLeast(0f))))
+                                    grab == LOOP_1B ->
+                                        onChange(e.copy(loopA = e.loopA.copy(to = at.coerceAtLeast(e.loopA.from + MIN_SPAN).coerceAtMost(1f))))
+                                    grab == LOOP_2A ->
+                                        onChange(e.copy(loopB = e.loopB.copy(from = at.coerceAtMost(e.loopB.to - MIN_SPAN).coerceAtLeast(0f))))
+                                    grab == LOOP_2B ->
+                                        onChange(e.copy(loopB = e.loopB.copy(to = at.coerceAtLeast(e.loopB.from + MIN_SPAN).coerceAtMost(1f))))
                                     grab > 0 -> {
                                         val index = (grab - 1) / GRIPS
                                         val slot = (grab - 1) % GRIPS
-                                        val (line, voices) = linesOf(e)[index]
+                                        val ref = refsOf(e, g)[index]
+                                        // The finger read in that line's own panel, and its own kind.
+                                        val level = ref.panel.levelAt(change.position.y)
+                                        val cut = ref.panel.depthAt(change.position.y)
                                         val next = when {
-                                            slot == 0 -> line.copy(from = at.coerceAtMost(line.end - MIN_SPAN).coerceAtLeast(0f))
-                                            slot == 1 -> line.copy(shape = if (voices) cut else shapeAt(level, 0.5f, outgoing = index == 0))
-                                            slot == 2 -> line.copy(to = at.coerceAtLeast(line.start + MIN_SPAN).coerceAtMost(1f))
-                                            else -> withPoint(line, slot - 3, at, if (voices) cut else level)
+                                            slot == 0 -> ref.line.copy(from = at.coerceAtMost(ref.line.end - MIN_SPAN).coerceAtLeast(0f))
+                                            slot == 1 -> ref.line.copy(shape = if (ref.voices) cut else shapeAt(level, 0.5f, outgoing = index == 0))
+                                            slot == 2 -> ref.line.copy(to = at.coerceAtLeast(ref.line.start + MIN_SPAN).coerceAtMost(1f))
+                                            else -> withPoint(ref.line, slot - 3, at, if (ref.voices) cut else level)
                                         }
                                         onChange(withLine(e, index, next))
                                     }
@@ -835,7 +877,7 @@ private fun WaveWindow(
                     .pointerInput(left, right, editable) {
                         detectTapGestures(
                             onTap = { p ->
-                                val f = (p.x / size.width.toFloat() - left) / (right - left)
+                                val f = (p.x / size.width.toFloat().coerceAtLeast(1f) - left) / (right - left).coerceAtLeast(0.01f)
                                 onScrub(f.coerceIn(0f, 1f))
                             },
                             onLongPress = { p ->
@@ -849,147 +891,137 @@ private fun WaveWindow(
             ) {
                 Canvas(Modifier.fillMaxSize()) {
                     val w = size.width
-                    val h = size.height
-                    val gap = 9.dp.toPx()
-                    val bandH = h * 0.33f
-                    val creamTop = h * 0.44f
-                    val creamH = h * 0.10f
-                    val lowTop = creamTop + creamH + gap
-                    val lowH = (h - lowTop - 12.dp.toPx()).coerceAtLeast(24.dp.toPx())
+
+                    fun xOf(t: Float) = shareX(geom, t)
+
+                    // The grid runs through both panels, so the two songs are read against one beat.
+                    var gx = 0f
+                    while (gx <= w) {
+                        drawLine(GridLine, Offset(gx, geom.a.top), Offset(gx, geom.b.bottom), strokeWidth = 1f)
+                        gx += (w / 32f).coerceAtLeast(1f)
+                    }
 
                     val barsA = barsOf(analysisA?.barDb, seed, tail = true)
                     val barsB = barsOf(analysisB?.barDb, seed + "b")
-                    val lowA = barsOf(analysisA?.barLowDb, seed + "l", tail = true)
-                    val lowB = barsOf(analysisB?.barLowDb, seed + "bl")
-                    val centre = barsOf(analysisA?.barCentre, seed + "c", tail = true)
+                    val centreA = barsOf(analysisA?.barCentre, seed + "c", tail = true)
+                    val centreB = barsOf(analysisB?.barCentre, seed + "bc")
 
-                    // Bars of one band: [up] at the floor, or hanging from the ceiling.
-                    fun bars(values: FloatArray, from: Float, height: Float, color: Color, ceiling: Boolean) {
+                    // A song's own waves, rising from its floor.
+                    fun waves(values: FloatArray, panel: PanelGeom, color: Color) {
                         val step = w / values.size
                         values.forEachIndexed { i, db ->
-                            val amp = height * ((db + 50f) / 44f).coerceIn(0.04f, 1f)
+                            val amp = (panel.floor - panel.top) * ((db + 50f) / 44f).coerceIn(0.04f, 1f)
                             val bw = (step * 0.62f).coerceAtLeast(1.3f)
-                            val y = if (ceiling) from else from + height - amp
                             drawRoundRect(
                                 color = color,
-                                topLeft = Offset(i * step + (step - bw) / 2f, y),
+                                topLeft = Offset(i * step + (step - bw) / 2f, panel.floor - amp),
                                 size = Size(bw, amp),
                                 cornerRadius = CornerRadius(1.2f * density),
                             )
                         }
                     }
 
-                    var gx = 0f
-                    while (gx <= w) {
-                        drawLine(GridLine, Offset(gx, WAVE_EDGE.toPx()), Offset(gx, lowTop + lowH), strokeWidth = 1f)
-                        gx += (w / 32f).coerceAtLeast(1f)
+                    // The middle band of that song, inside its voices' strip: what a cut takes from.
+                    fun centre(values: FloatArray, panel: PanelGeom) {
+                        val step = w / values.size
+                        values.forEachIndexed { i, db ->
+                            val amp = panel.depth * ((db + 50f) / 44f).coerceIn(0.05f, 1f)
+                            val bw = (step * 0.58f).coerceAtLeast(1.2f)
+                            drawRoundRect(
+                                color = Cream.copy(alpha = 0.10f),
+                                topLeft = Offset(i * step + (step - bw) / 2f, panel.floor),
+                                size = Size(bw, amp),
+                                cornerRadius = CornerRadius(1f * density),
+                            )
+                        }
                     }
+                    centre(centreA, geom.a)
+                    centre(centreB, geom.b)
+                    waves(barsA, geom.a, Orange.copy(alpha = 0.85f))
+                    waves(barsB, geom.b, Blue.copy(alpha = 0.85f))
 
-                    bars(barsA, WAVE_EDGE.toPx(), bandH, Orange, ceiling = false)
-                    bars(barsB, WAVE_EDGE.toPx(), bandH, Blue.copy(alpha = 0.85f), ceiling = true)
-                    drawRoundRect(
-                        color = Cream.copy(alpha = 0.14f),
-                        topLeft = Offset(0f, creamTop),
-                        size = Size(w, creamH),
-                        cornerRadius = CornerRadius(3.dp.toPx()),
-                    )
-                    bars(centre, creamTop + creamH * 0.15f, creamH * 0.85f, Cream.copy(alpha = 0.9f), ceiling = false)
-                    bars(lowA, lowTop, lowH, Orange.copy(alpha = 0.75f), ceiling = false)
-                    bars(lowB, lowTop, lowH, Blue, ceiling = true)
-
-                    // The window: a cyan box over each band, as the page marks it.
-                    fun boxOn(y: Float, height: Float) {
+                    // The panel itself: the song's own edge colour, its voices' strip, its window box.
+                    fun panelOf(panel: PanelGeom, tint: Color) {
+                        drawRoundRect(
+                            color = tint,
+                            topLeft = Offset(0f, panel.top),
+                            size = Size(3.dp.toPx(), panel.bottom - panel.top),
+                            cornerRadius = CornerRadius(2.dp.toPx()),
+                        )
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.06f),
+                            start = Offset(0f, panel.floor),
+                            end = Offset(w, panel.floor),
+                            strokeWidth = 1.dp.toPx(),
+                        )
+                        drawRoundRect(
+                            color = Cream.copy(alpha = 0.05f),
+                            topLeft = Offset(0f, panel.floor),
+                            size = Size(w, panel.bottom - panel.floor),
+                            cornerRadius = CornerRadius(4.dp.toPx()),
+                        )
                         drawRoundRect(
                             color = Selection.copy(alpha = 0.10f),
-                            topLeft = Offset(geom.l, y),
-                            size = Size(geom.r - geom.l, height),
-                            cornerRadius = CornerRadius(6.dp.toPx()),
+                            topLeft = Offset(geom.l, panel.top),
+                            size = Size(geom.r - geom.l, panel.bottom - panel.top),
+                            cornerRadius = CornerRadius(7.dp.toPx()),
                         )
                         drawRoundRect(
                             color = Selection,
-                            topLeft = Offset(geom.l, y),
-                            size = Size(geom.r - geom.l, height),
-                            cornerRadius = CornerRadius(6.dp.toPx()),
-                            style = Stroke(width = 1.8.dp.toPx()),
+                            topLeft = Offset(geom.l, panel.top),
+                            size = Size(geom.r - geom.l, panel.bottom - panel.top),
+                            cornerRadius = CornerRadius(7.dp.toPx()),
+                            style = Stroke(width = 1.6.dp.toPx()),
                         )
                     }
-                    boxOn(WAVE_EDGE.toPx() - 3.dp.toPx(), bandH + 6.dp.toPx())
-                    boxOn(lowTop - 3.dp.toPx(), lowH + 6.dp.toPx())
+                    panelOf(geom.a, Orange)
+                    panelOf(geom.b, Blue)
 
-                    // The music: each song's own line, where it starts, how it bends, where it ends.
-                    fun yOf(g: Float) = geom.top + (geom.bottom - geom.top) * (1f - g)
-                    fun xOf(t: Float) = geom.l + (geom.r - geom.l) * t
-                    fun musicPath(line: app.myspoti.automix.MixCurve.Line, outgoing: Boolean): Path {
-                        val p = Path()
+                    val refs = refsOf(edit, geom)
+
+                    fun musicPath(ref: LineRef, outgoing: Boolean): Path {
+                        val path = Path()
+                        for (i in 0..64) {
+                            val t = ref.line.start + (ref.line.end - ref.line.start) * (i / 64f)
+                            val py = ref.panel.y(app.myspoti.automix.MixCurve.level(t.toDouble(), ref.line, outgoing).toFloat())
+                            if (i == 0) path.moveTo(xOf(t), py) else path.lineTo(xOf(t), py)
+                        }
+                        return path
+                    }
+                    fun voicePath(ref: LineRef): Path {
+                        val path = Path()
                         for (i in 0..48) {
-                            val t = line.start + (line.end - line.start) * (i / 48f)
-                            val px = xOf(t)
-                            val py = yOf(levelAt(t, line, outgoing))
-                            if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
+                            val t = ref.line.start + (ref.line.end - ref.line.start) * (i / 48f)
+                            val py = ref.panel.voiceY(app.myspoti.automix.MixCurve.voiceDepth(t.toDouble(), ref.line).toFloat())
+                            if (i == 0) path.moveTo(xOf(t), py) else path.lineTo(xOf(t), py)
                         }
-                        return p
+                        return path
                     }
-                    // What the line holds on its own side of its span: its level before it starts.
-                    fun flatTo(t0: Float, t1: Float, g: Float): Path? {
-                        if (t1 - t0 <= 0.002f) return null
-                        val p = Path()
-                        p.moveTo(xOf(t0), yOf(g))
-                        p.lineTo(xOf(t1), yOf(g))
-                        return p
+                    // Where a line is flat: before it starts and after it ends, on its own panel.
+                    fun flat(ref: LineRef, t0: Float, t1: Float, value: Float, color: Color) {
+                        if (t1 - t0 <= 0.002f) return
+                        val y0 = if (ref.voices) ref.panel.voiceY(value) else ref.panel.y(value)
+                        drawLine(color, Offset(xOf(t0), y0), Offset(xOf(t1), y0), strokeWidth = 1.4.dp.toPx())
                     }
-                    flatTo(0f, edit.musicA.start, 1f)?.let {
-                        drawPath(it, Color.White.copy(alpha = 0.30f), style = Stroke(width = 1.4.dp.toPx()))
-                    }
-                    flatTo(edit.musicB.start, 1f, 0f)?.let {
-                        drawPath(it, Cream.copy(alpha = 0.30f), style = Stroke(width = 1.4.dp.toPx()))
-                    }
-                    flatTo(edit.musicB.end, 1f, 1f)?.let {
-                        drawPath(it, Cream.copy(alpha = 0.30f), style = Stroke(width = 1.4.dp.toPx()))
-                    }
-                    drawPath(
-                        musicPath(edit.musicA, outgoing = true),
-                        Color.White.copy(alpha = 0.92f),
-                        style = Stroke(width = 2.0.dp.toPx()),
-                    )
-                    drawPath(musicPath(edit.musicB, outgoing = false), Cream, style = Stroke(width = 2.0.dp.toPx()))
+                    // Song one holds whole before its line starts; song two is silent until it does.
+                    flat(refs[0], 0f, refs[0].line.start, 1f, Color.White.copy(alpha = 0.26f))
+                    flat(refs[0], refs[0].line.end, 1f, 0f, Color.White.copy(alpha = 0.26f))
+                    flat(refs[1], 0f, refs[1].line.start, 0f, Cream.copy(alpha = 0.26f))
+                    flat(refs[1], refs[1].line.end, 1f, 1f, Cream.copy(alpha = 0.26f))
+                    flat(refs[2], 0f, refs[2].line.start, 0f, VocalBlue.copy(alpha = 0.26f))
+                    flat(refs[2], refs[2].line.end, 1f, 0f, VocalBlue.copy(alpha = 0.26f))
+                    flat(refs[3], 0f, refs[3].line.start, 0f, VocalBlueSoft.copy(alpha = 0.26f))
+                    flat(refs[3], refs[3].line.end, 1f, 0f, VocalBlueSoft.copy(alpha = 0.26f))
 
-                    // The voices: each song's own line over its own span, as deep as its middle says —
-                    // or as deep as the points the listener put on it.
-                    fun voicePath(line: app.myspoti.automix.MixCurve.Line): Path {
-                        val p = Path()
-                        val creamMid = creamTop + creamH * 0.5f
-                        for (i in 0..36) {
-                            val u = i / 36f
-                            val t = line.start + (line.end - line.start) * u
-                            val yy = creamMid + geom.range * app.myspoti.automix.MixCurve.voiceDepth(t.toDouble(), line).toFloat()
-                            if (i == 0) p.moveTo(xOf(t), yy) else p.lineTo(xOf(t), yy)
-                        }
-                        return p
-                    }
-                    val creamMid = creamTop + creamH * 0.5f
-                    fun voiceFlat(t0: Float, t1: Float): Path? {
-                        if (t1 - t0 <= 0.002f) return null
-                        val p = Path()
-                        p.moveTo(xOf(t0), creamMid)
-                        p.lineTo(xOf(t1), creamMid)
-                        return p
-                    }
-                    voiceFlat(0f, edit.vocalA.start)?.let {
-                        drawPath(it, VocalBlue.copy(alpha = 0.30f), style = Stroke(width = 1.4.dp.toPx()))
-                    }
-                    voiceFlat(edit.vocalA.end, edit.vocalB.start)?.let {
-                        drawPath(it, VocalBlueSoft.copy(alpha = 0.30f), style = Stroke(width = 1.4.dp.toPx()))
-                    }
-                    voiceFlat(edit.vocalB.end, 1f)?.let {
-                        drawPath(it, VocalBlueSoft.copy(alpha = 0.30f), style = Stroke(width = 1.4.dp.toPx()))
-                    }
-                    drawPath(voicePath(edit.vocalB), VocalBlueSoft, style = Stroke(width = 1.9.dp.toPx()))
-                    drawPath(voicePath(edit.vocalA), VocalBlue, style = Stroke(width = 2.0.dp.toPx()))
+                    drawPath(musicPath(refs[0], outgoing = true), Color.White.copy(alpha = 0.92f), style = Stroke(width = 2.0.dp.toPx()))
+                    drawPath(musicPath(refs[1], outgoing = false), Cream, style = Stroke(width = 2.0.dp.toPx()))
+                    drawPath(voicePath(refs[3]), VocalBlueSoft, style = Stroke(width = 1.9.dp.toPx()))
+                    drawPath(voicePath(refs[2]), VocalBlue, style = Stroke(width = 2.0.dp.toPx()))
 
-                    // The playhead, at the window's start (where the preview is), with its handle.
-                    val px = geom.l + (geom.r - geom.l) * scrub.coerceIn(0f, 1f)
-                    drawLine(PlayheadGreen, Offset(px, WAVE_EDGE.toPx()), Offset(px, h - 6.dp.toPx()), strokeWidth = 2.6.dp.toPx())
-                    drawCircle(PlayheadGreen, radius = 4.dp.toPx(), center = Offset(px, WAVE_EDGE.toPx() + 8.dp.toPx()))
+                    // The playhead, through both panels, with its handle on the first one.
+                    val px = xOf(scrub.coerceIn(0f, 1f))
+                    drawLine(PlayheadGreen, Offset(px, geom.a.top), Offset(px, geom.b.bottom), strokeWidth = 2.4.dp.toPx())
+                    drawCircle(PlayheadGreen, radius = 4.dp.toPx(), center = Offset(px, geom.a.top + 6.dp.toPx()))
 
                     if (editable) {
                         fun grip(p: Offset, ring: Color, big: Boolean) {
@@ -997,49 +1029,50 @@ private fun WaveWindow(
                             drawCircle(ring, radius = r, center = p)
                             drawCircle(Page, radius = r * 0.45f, center = p)
                         }
-                        // Each line's start, end and every point on it; its middle only while its
-                        // shape is still a single bend — a line with points is the points.
-                        fun grips(geom0: LineGeom, line: app.myspoti.automix.MixCurve.Line, ring: Color, voices: Boolean) {
-                            grip(geom0.start, ring.copy(alpha = 0.75f), big = false)
-                            if (line.points.isEmpty()) grip(geom0.mid, ring, big = true)
-                            grip(geom0.end, ring.copy(alpha = 0.75f), big = false)
-                            line.points.forEach { p -> grip(pointPx(geom, line, p, voices), ring, big = true) }
+                        refs.forEach { ref ->
+                            val ring = when {
+                                ref.voices -> if (ref.panel === geom.a) VocalBlue else VocalBlueSoft
+                                else -> if (ref.panel === geom.a) Color.White else Cream
+                            }
+                            grip(ref.geom.start, ring.copy(alpha = 0.75f), big = false)
+                            // A line with points is the points: its middle grip is gone.
+                            if (ref.line.points.isEmpty()) grip(ref.geom.mid, ring, big = true)
+                            grip(ref.geom.end, ring.copy(alpha = 0.75f), big = false)
+                            ref.line.points.forEach { p -> grip(pointPx(geom, ref, p), ring, big = true) }
                         }
-                        grips(geom.musicA, edit.musicA, Color.White, voices = false)
-                        grips(geom.musicB, edit.musicB, Cream, voices = false)
-                        grips(geom.vocalA, edit.vocalA, VocalBlue, voices = true)
-                        grips(geom.vocalB, edit.vocalB, VocalBlueSoft, voices = true)
-
-                        // The repeat: the stretch it holds across the window, and its two ends.
-                        if (edit.loopOn) {
-                            val endA = xOf(edit.loopFrom.coerceIn(0f, 0.94f))
-                            val endB = xOf(edit.loopTo.coerceIn(edit.loopFrom + MIN_SPAN, 1f))
+                        // Each repeat, in its own panel: the stretch it holds, and its two ends.
+                        fun repeatOn(spec: MixLoop, panel: PanelGeom) {
+                            if (!spec.on) return
+                            val a0 = xOf(spec.start)
+                            val b0 = xOf(spec.end)
                             drawRect(
-                                color = PlayheadGreen.copy(alpha = 0.10f),
-                                topLeft = Offset(endA, WAVE_EDGE.toPx()),
-                                size = Size((endB - endA).coerceAtLeast(1f), (h - WAVE_EDGE.toPx() - 6.dp.toPx()).coerceAtLeast(1f)),
+                                color = PlayheadGreen.copy(alpha = 0.08f),
+                                topLeft = Offset(a0, panel.top),
+                                size = Size((b0 - a0).coerceAtLeast(1f), panel.bottom - panel.top),
                             )
-                            listOf(endA, endB).forEach { px0 ->
+                            listOf(a0, b0).forEach { x0 ->
                                 drawLine(
                                     PlayheadGreen,
-                                    Offset(px0, WAVE_EDGE.toPx()),
-                                    Offset(px0, h - 6.dp.toPx()),
-                                    strokeWidth = 1.6.dp.toPx(),
+                                    Offset(x0, panel.top),
+                                    Offset(x0, panel.bottom),
+                                    strokeWidth = 1.5.dp.toPx(),
                                 )
-                                drawCircle(PlayheadGreen, radius = 7.dp.toPx(), center = Offset(px0, geom.top))
-                                drawCircle(Page, radius = 3.dp.toPx(), center = Offset(px0, geom.top))
+                                drawCircle(PlayheadGreen, radius = 6.5.dp.toPx(), center = Offset(x0, panel.top))
+                                drawCircle(Page, radius = 2.6.dp.toPx(), center = Offset(x0, panel.top))
                             }
                         }
+                        repeatOn(edit.loopA, geom.a)
+                        repeatOn(edit.loopB, geom.b)
                     }
                 }
 
-                // The play pill, floating under the window's lines (never over their grips).
+                // The play pill, floating over the drawing (never over its grips).
                 Surface(
                     color = Color(0xFFF4F4F4),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = 54.dp)
+                        .padding(bottom = 16.dp)
                         .clickable { onTogglePreview() },
                 ) {
                     Row(
@@ -1073,38 +1106,41 @@ private fun WaveWindow(
 }
 
 /**
- * The listener's repeat, under the window: on or off, and then how many passes the stretch they
- * marked on the window makes before the songs carry on ([app.myspoti.automix.MixCurve.Loop]).
+ * One song's repeat, under its panel: on or off, then how many passes the stretch marked on that
+ * song's own window makes before the song carries on ([app.myspoti.automix.MixCurve.Loop]).
  */
 @Composable
-private fun LoopRow(edit: MixEdit, onChange: (MixEdit) -> Unit) {
+private fun LoopRow(label: String, dot: Color, spec: MixLoop, onChange: (MixLoop) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
     ) {
+        Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(dot))
+        Spacer(Modifier.width(7.dp))
+        Text(label, color = Muted, fontSize = 11.sp, modifier = Modifier.width(12.dp))
         Text(
             text = "↻ " + stringResource(R.string.transition_loop),
-            color = if (edit.loopOn) Color(0xFF101010) else Color(0xFFD7D7D7),
+            color = if (spec.on) Color(0xFF101010) else Color(0xFFD7D7D7),
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .background(if (edit.loopOn) PlayheadGreen else Color(0xFF2A2A2A))
-                .clickable { onChange(edit.copy(loopOn = !edit.loopOn)) }
+                .background(if (spec.on) PlayheadGreen else Color(0xFF2A2A2A))
+                .clickable { onChange(spec.copy(on = !spec.on)) }
                 .padding(horizontal = 12.dp, vertical = 6.dp),
         )
-        if (edit.loopOn) {
+        if (spec.on) {
             Spacer(Modifier.width(10.dp))
             MixEdit.LOOPS.forEach { n ->
                 Text(
                     text = stringResource(R.string.transition_loop_times, n),
-                    color = if (edit.loopCount == n) Color(0xFF101010) else Color(0xFFD7D7D7),
+                    color = if (spec.count == n) Color(0xFF101010) else Color(0xFFD7D7D7),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(if (edit.loopCount == n) PlayheadGreen else Color(0xFF2A2A2A))
-                        .clickable { onChange(edit.copy(loopCount = n)) }
+                        .background(if (spec.count == n) PlayheadGreen else Color(0xFF2A2A2A))
+                        .clickable { onChange(spec.copy(count = n)) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
                 Spacer(Modifier.width(6.dp))
@@ -1172,57 +1208,49 @@ private fun shapeAt(level: Float, u: Float, outgoing: Boolean): Float {
     return ((1.0 + log2(k) / 2.0) / 2.0).toFloat().coerceIn(0f, 1f)
 }
 
-/** The window's geometry, in pixels: the drawing and the twelve grips read the same numbers. */
+/** The two panels and the four lines, in pixels: the drawing and the grips read the same numbers. */
 private fun waveGeometry(
     w: Float,
     h: Float,
     dp: (Float) -> Float,
     left: Float,
     right: Float,
-    musicA: app.myspoti.automix.MixCurve.Line,
-    musicB: app.myspoti.automix.MixCurve.Line,
-    vocalA: app.myspoti.automix.MixCurve.Line,
-    vocalB: app.myspoti.automix.MixCurve.Line,
+    edit: MixEdit,
 ): WaveGeom {
-    val top = dp(12f)
-    val bottom = h - dp(14f)
-    val creamTop = h * 0.44f
-    val creamH = h * 0.10f
-    val range = (bottom - creamTop) * 0.55f
+    val edge = dp(10f)
+    val gap = dp(14f)
+    val each = ((h - edge * 2 - gap) / 2f).coerceAtLeast(48f)
+    val a = PanelGeom(edge, edge + each)
+    val b = PanelGeom(edge + each + gap, edge + each * 2 + gap)
     val l = w * left
     val r = w * right
     val span = (r - l).coerceAtLeast(1f)
-    val creamMid = creamTop + creamH * 0.5f
     fun x(t: Float) = l + span * t.coerceIn(0f, 1f)
-    fun y(g: Float) = top + (bottom - top) * (1f - g.coerceIn(0f, 1f))
-    fun music(line: app.myspoti.automix.MixCurve.Line, outgoing: Boolean): LineGeom {
+    fun music(line: app.myspoti.automix.MixCurve.Line, panel: PanelGeom, outgoing: Boolean): LineGeom {
         val mid = (line.start + line.end) / 2f
         return LineGeom(
-            start = Offset(x(line.start), y(if (outgoing) 1f else 0f)),
-            mid = Offset(x(mid), y(levelAt(mid, line, outgoing))),
-            end = Offset(x(line.end), y(if (outgoing) 0f else 1f)),
+            start = Offset(x(line.start), panel.y(if (outgoing) 1f else 0f)),
+            mid = Offset(x(mid), panel.y(levelAt(mid, line, outgoing))),
+            end = Offset(x(line.end), panel.y(if (outgoing) 0f else 1f)),
         )
     }
-    fun voices(line: app.myspoti.automix.MixCurve.Line): LineGeom {
+    fun voices(line: app.myspoti.automix.MixCurve.Line, panel: PanelGeom): LineGeom {
         val mid = (line.start + line.end) / 2f
         return LineGeom(
-            start = Offset(x(line.start), creamMid),
-            mid = Offset(x(mid), creamMid + range * line.shape.coerceIn(0f, 1f)),
-            end = Offset(x(line.end), creamMid),
+            start = Offset(x(line.start), panel.floor),
+            mid = Offset(x(mid), panel.voiceY(app.myspoti.automix.MixCurve.voiceDepth(mid.toDouble(), line).toFloat())),
+            end = Offset(x(line.end), panel.floor),
         )
     }
     return WaveGeom(
         l = l,
         r = r,
-        top = top,
-        bottom = bottom,
-        creamTop = creamTop,
-        creamH = creamH,
-        range = range,
-        musicA = music(musicA, outgoing = true),
-        musicB = music(musicB, outgoing = false),
-        vocalA = voices(vocalA),
-        vocalB = voices(vocalB),
+        a = a,
+        b = b,
+        musicA = music(edit.musicA, a, outgoing = true),
+        musicB = music(edit.musicB, b, outgoing = false),
+        vocalA = voices(edit.vocalA, a),
+        vocalB = voices(edit.vocalB, b),
     )
 }
 

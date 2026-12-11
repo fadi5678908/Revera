@@ -94,7 +94,7 @@ class SegueDeck(
      * loop is a place in the outgoing song and stays on that side.
      */
     private val loops = plan.gestures
-        .filter { it.kind == GestureKind.LOOP && (it.share || side == LaneSide.OUTGOING) }
+        .filter { holds(it) }
         .map { g ->
             if (g.share) {
                 val at = g.atUs / 1_000_000.0 * plan.span.lengthUs * SegueFormat.RATE_NOMINAL / s.ratePpm
@@ -106,6 +106,12 @@ class SegueDeck(
         }
         .sortedBy { it.atUs }
     private val loopSlice = FloatArray(if (loops.isEmpty()) 0 else frames(loops.maxOf { it.unitsUs }) * channels)
+
+    /** Whether this side plays a gesture: a repeat in the window, on this song or on both. */
+    private fun holds(g: SeguePlan.Gesture): Boolean = g.kind == GestureKind.LOOP && when {
+        !g.share -> side == LaneSide.OUTGOING
+        else -> g.side == null || g.side == side
+    }
 
     /** Where each loop of this side begins in its song: the plan's places, read in this side's timeline. */
     internal val loopStartsUs: List<Long> get() = loops.map { it.atUs }

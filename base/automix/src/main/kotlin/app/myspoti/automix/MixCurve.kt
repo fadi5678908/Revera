@@ -162,7 +162,9 @@ object MixCurve {
         vocalB: Line,
         bars: Int? = null,
         lengthSec: Double? = null,
-        loop: Loop? = null,
+        /** The repeat the listener drew on the first song's panel, and on the second's. */
+        loopA: Loop? = null,
+        loopB: Loop? = null,
     ): SeguePlan {
         val levels = listOf(lane(LaneSide.OUTGOING, musicA), lane(LaneSide.INCOMING, musicB))
         val voices = buildList {
@@ -186,19 +188,22 @@ object MixCurve {
         // are then the region they drew in whatever window the deck ends up playing — the editor's
         // cut or a retime do not move it — and each song reads it in its own timeline, so both
         // repeat it and the stretch is heard as it was drawn, not only one deck's half of it.
-        val repeat = loop?.takeIf { it.count > 0 }?.let { l ->
+        fun repeat(l: Loop, on: LaneSide): SeguePlan.Gesture {
             val from = l.start.toDouble()
             val share = (l.end - l.start).coerceAtLeast(0.01f).toDouble()
-            listOf(
-                SeguePlan.Gesture(
-                    GestureKind.LOOP,
-                    Math.round(from * 1_000_000),
-                    Math.round(share * 1_000_000).toInt().coerceAtLeast(1),
-                    l.count,
-                    share = true,
-                ),
+            return SeguePlan.Gesture(
+                GestureKind.LOOP,
+                Math.round(from * 1_000_000),
+                Math.round(share * 1_000_000).toInt().coerceAtLeast(1),
+                l.count,
+                share = true,
+                side = on,
             )
-        }.orEmpty()
+        }
+        val repeat = buildList {
+            loopA?.takeIf { it.count > 0 }?.let { add(repeat(it, LaneSide.OUTGOING)) }
+            loopB?.takeIf { it.count > 0 }?.let { add(repeat(it, LaneSide.INCOMING)) }
+        }
         return plan.copy(lanes = levels + voices, span = window, gestures = repeat)
     }
 

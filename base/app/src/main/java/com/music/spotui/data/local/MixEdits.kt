@@ -14,6 +14,21 @@ import java.io.File
  * when it plans the transition, and only the parts the plan engine can honour are applied: the
  * length in bars, the preset's sound, and for [Preset.CUSTOM] the shape of the crossfader.
  */
+/**
+ * A song's own repeat inside the transition: on or off, the stretch of the window it holds (two
+ * points, [from] and [to], as shares of it) and how many passes it makes before the song carries on.
+ */
+data class MixLoop(
+    val on: Boolean = false,
+    val from: Float = 0.25f,
+    val to: Float = 0.5f,
+    val count: Int = 2,
+) {
+    /** Where the stretch begins and ends, kept inside the window and long enough to be heard. */
+    val start: Float get() = from.coerceIn(0f, 0.94f)
+    val end: Float get() = to.coerceIn(start + 0.06f, 1f)
+}
+
 data class MixEdit(
     val preset: Preset = Preset.AUTO,
     /** The window's length in bars of the outgoing song. */
@@ -35,14 +50,10 @@ data class MixEdit(
     /** Where the incoming song's part begins and ends, as shares of its length. */
     val bIn: Float = 0f,
     val bOut: Float = 1f,
-    /**
-     * The listener's own repeat: on, the stretch of the window it holds (two points, [loopFrom] and
-     * [loopTo], as shares of it) and how many passes it makes before the songs carry on.
-     */
-    val loopOn: Boolean = false,
-    val loopFrom: Float = 0.25f,
-    val loopTo: Float = 0.5f,
-    val loopCount: Int = 2,
+    /** The first song's own repeat: on, the stretch of the window it holds, how many passes. */
+    val loopA: MixLoop = MixLoop(),
+    /** The second song's own repeat, drawn on its own panel and heard on its own. */
+    val loopB: MixLoop = MixLoop(),
     val savedAtMs: Long = 0L,
 ) {
     /** Whether the listener moved either song's start or end off the whole song. */
@@ -51,7 +62,8 @@ data class MixEdit(
     /** Nothing of the listener's own: the entry is dropped and the planner decides alone. */
     val isDefault: Boolean
         get() = preset == Preset.AUTO && musicA == NEUTRAL_MUSIC && musicB == NEUTRAL_MUSIC &&
-            vocalA == NEUTRAL_VOICES && vocalB == NEUTRAL_VOICES && bars == 8 && !windowSet && !loopOn
+            vocalA == NEUTRAL_VOICES && vocalB == NEUTRAL_VOICES && bars == 8 && !windowSet &&
+            loopA == MixLoop() && loopB == MixLoop()
 
     /**
      * The presets of the editor, as the official transition page lists them. [AUTO] is no setting
@@ -152,10 +164,9 @@ object MixEdits {
                     aOut = e.optDouble("aOut", 1.0).toFloat().coerceIn(0f, 1f),
                     bIn = e.optDouble("bIn", 0.0).toFloat().coerceIn(0f, 1f),
                     bOut = e.optDouble("bOut", 1.0).toFloat().coerceIn(0f, 1f),
-                    loopOn = e.optBoolean("loopOn", false),
-                    loopFrom = e.optDouble("loopFrom", 0.25).toFloat().coerceIn(0f, 0.94f),
-                    loopTo = e.optDouble("loopTo", 0.5).toFloat().coerceIn(0.06f, 1f),
-                    loopCount = e.optInt("loopCount", 2).coerceIn(0, 16),
+                    // One repeat kept for both songs reads as the first song's now.
+                    loopA = loop(e.optJSONObject("loopA"), legacy = e, prefix = "loop", other = MixLoop()),
+                    loopB = loop(e.optJSONObject("loopB"), legacy = e, prefix = "loopB", other = MixLoop()),
                     savedAtMs = e.optLong("at"),
                 )
             }
@@ -238,6 +249,33 @@ object MixEdits {
         return if (n != null) app.myspoti.automix.MixCurve.Line(shape = n.toFloat().coerceIn(0f, 1f)) else fallback
     }
 
+    /** One repeat as it is kept. */
+    private fun loopJson(l: MixLoop) = JSONObject()
+        .put("on", l.on).put("from", l.from.toDouble()).put("to", l.toDouble()).put("count", l.count)
+
+    /**
+     * One repeat read back: its own object, or the flat keys an older entry kept for both songs
+     * ([prefix] "loop" being the one repeat the editor had).
+     */
+    private fun loop(o: JSONObject?, legacy: JSONObject, prefix: String, other: MixLoop): MixLoop {
+        if (o != null) {
+            return MixLoop(
+                on = o.optBoolean("on", false),
+                from = o.optDouble("from", 0.25).toFloat().coerceIn(0f, 0.94f),
+                to = o.optDouble("to", 0.5).toFloat().coerceIn(0.06f, 1f),
+                count = o.optInt("count", 2).coerceIn(0, 16),
+            )
+        }
+        if (prefix != "loop") return other
+        if (!legacy.has("loopOn") && !legacy.has("loopFrom")) return other
+        return MixLoop(
+            on = legacy.optBoolean("loopOn", false),
+            from = legacy.optDouble("loopFrom", 0.25).toFloat().coerceIn(0f, 0.94f),
+            to = legacy.optDouble("loopTo", 0.5).toFloat().coerceIn(0.06f, 1f),
+            count = legacy.optInt("loopCount", 2).coerceIn(0, 16),
+        )
+    }
+
     private fun write(map: Map<String, MixEdit>) = synchronized(lock) {
         val f = file ?: return@synchronized
         runCatching {
@@ -248,8 +286,7 @@ object MixEdits {
                     .put("vocalA", lineJson(e.vocalA)).put("vocalB", lineJson(e.vocalB))
                     .put("aIn", e.aIn.toDouble()).put("aOut", e.aOut.toDouble())
                     .put("bIn", e.bIn.toDouble()).put("bOut", e.bOut.toDouble())
-                    .put("loopOn", e.loopOn).put("loopFrom", e.loopFrom.toDouble())
-                    .put("loopTo", e.loopTo.toDouble()).put("loopCount", e.loopCount)
+                    .put("loopA", loopJson(e.loopA)).put("loopB", loopJson(e.loopB))
                     .put("at", e.savedAtMs))
             }
             f.writeText(o.toString())

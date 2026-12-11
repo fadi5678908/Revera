@@ -149,6 +149,7 @@ object SegueCodec {
                 // the plan's bytes (and so its fingerprint) exactly as they were.
                 if (g.count > 0) put("count", g.count)
                 if (g.share) put("share", true)
+                g.side?.let { put("side", it.wire) }
             }
         })
         p.echoUs?.let { put("echoUs", it) }
@@ -187,6 +188,7 @@ object SegueCodec {
                     enum(m, "kind", GestureKind.values()) { it.wire }, long(m, "atUs"), toInt(long(m, "units")),
                     longOrNull(m, "count")?.let(::toInt) ?: 0,
                     m["share"] == true,
+                    (m["side"] as? String)?.let { w -> LaneSide.entries.firstOrNull { it.wire == w } },
                 )
             },
             schema,

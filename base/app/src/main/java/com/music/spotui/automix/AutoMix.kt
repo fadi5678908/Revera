@@ -258,7 +258,7 @@ object AutoMix {
                     it.musicB != com.music.spotui.data.local.MixEdit.NEUTRAL_MUSIC ||
                     it.vocalA != com.music.spotui.data.local.MixEdit.NEUTRAL_VOICES ||
                     it.vocalB != com.music.spotui.data.local.MixEdit.NEUTRAL_VOICES ||
-                    it.loopOn
+                    it.loopA.on || it.loopB.on
                 )
         }
         // The drawing is read against the page's own window (its bars at this song's tempo), not
@@ -267,9 +267,12 @@ object AutoMix {
         val shaped = if (custom != null) app.myspoti.automix.MixCurve.shape(
             plan, custom.musicA, custom.musicB, custom.vocalA, custom.vocalB,
             bars = editBars, lengthSec = pageSec,
-            // The repeat the listener drew, in the same window the lines are read against.
-            loop = if (custom.loopOn) {
-                app.myspoti.automix.MixCurve.Loop(custom.loopFrom, custom.loopTo, custom.loopCount)
+            // The repeats the listener drew, one per song, in the same window the lines are read against.
+            loopA = if (custom.loopA.on) {
+                app.myspoti.automix.MixCurve.Loop(custom.loopA.start, custom.loopA.end, custom.loopA.count)
+            } else null,
+            loopB = if (custom.loopB.on) {
+                app.myspoti.automix.MixCurve.Loop(custom.loopB.start, custom.loopB.end, custom.loopB.count)
             } else null,
         ) else plan
         val out = if (shaped === plan) d else app.myspoti.automix.segue.SegueDecision(d.level, shaped, d.attempts,

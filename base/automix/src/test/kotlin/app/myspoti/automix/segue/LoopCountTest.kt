@@ -30,10 +30,11 @@ class LoopCountTest {
             MixCurve.Line(), MixCurve.Line(), MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f),
             bars = 4,
             lengthSec = 2.0,
-            loop = MixCurve.Loop(from = 0.25f, to = 0.5f, count = 3),
+            loopA = MixCurve.Loop(from = 0.25f, to = 0.5f, count = 3),
         )
         val g = shaped.gestures.single()
         assertEquals(GestureKind.LOOP, g.kind)
+        assertEquals(LaneSide.OUTGOING, g.side)
         // A quarter into the window, a quarter of it long: millionths of the window, not a time in A,
         // so a window that later moves takes the repeat with it.
         assertEquals(250_000L, g.atUs)
@@ -68,7 +69,7 @@ class LoopCountTest {
             MixCurve.Line(), MixCurve.Line(), MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f),
             bars = 4,
             lengthSec = 8.0,
-            loop = MixCurve.Loop(from = 0.25f, to = 0.5f, count = 3),
+            loopA = MixCurve.Loop(from = 0.25f, to = 0.5f, count = 3),
         )
         val mix = app.myspoti.automix.MixPlan(
             app.myspoti.automix.MixPlan.Style.BLEND, 100.0, 10.0, 8.0, 1.0, 16, 0.5, 0.1, 1.0, 0.0,
@@ -93,7 +94,7 @@ class LoopCountTest {
         val shaped = MixCurve.shape(
             plan(SeguePlan.Gesture(GestureKind.LOOP, 0L, 100_000)), // the planner's own, endless
             MixCurve.Line(), MixCurve.Line(), MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f),
-            loop = MixCurve.Loop(count = 0),
+            loopA = MixCurve.Loop(count = 0),
         )
         assertEquals(0, shaped.gestures.size)
     }
@@ -135,6 +136,29 @@ class LoopCountTest {
         assertEquals(heard, x[15_000 * 2].toDouble(), 1e-6) // pass 0: the song, as it is
         assertEquals(heard, x[27_000 * 2].toDouble(), 1e-6) // pass 1: the same twelve thousand frames
         assertEquals(original[40_000 * 2].toDouble(), x[40_000 * 2].toDouble(), 1e-6) // then the song again
+    }
+
+    @Test
+    fun `each song's repeat is its own, and only that song plays it`() {
+        val shaped = MixCurve.shape(
+            plan(null),
+            MixCurve.Line(), MixCurve.Line(), MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f),
+            bars = 4,
+            lengthSec = 2.0,
+            loopA = MixCurve.Loop(from = 0.1f, to = 0.2f, count = 2),
+            loopB = MixCurve.Loop(from = 0.6f, to = 0.8f, count = 4),
+        )
+        val first = shaped.gestures[0]
+        val second = shaped.gestures[1]
+        assertEquals(LaneSide.OUTGOING, first.side)
+        assertEquals(LaneSide.INCOMING, second.side)
+        assertEquals(100_000L, first.atUs)
+        assertEquals(600_000L, second.atUs)
+        assertEquals(4, second.count)
+
+        val shared = planAt(shaped.gestures, spanUs = 2_000_000L, anchorA = 0L, anchorB = 0L)
+        assertEquals(listOf(200_000L), SegueDeck(shared, LaneSide.OUTGOING, rate, 2).loopStartsUs)
+        assertEquals(listOf(1_200_000L), SegueDeck(shared, LaneSide.INCOMING, rate, 2).loopStartsUs)
     }
 
     private val rate = 48_000
