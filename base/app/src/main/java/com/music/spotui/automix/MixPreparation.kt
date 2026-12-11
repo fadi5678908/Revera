@@ -19,8 +19,14 @@ internal object MixPreparation {
      * A plan's outgoing lanes are armed this long before the audio chain reaches the cue, at most and
      * at least. It is the chain's position that counts: the chain runs ahead of what is heard by the
      * player's whole buffer (seconds on some devices), and what it has passed can no longer change.
+     *
+     * Three seconds, not one and a half: the arm waits for both songs placed, buffered and aligned,
+     * and a window of five ticks (the tick is 200 ms) at the end of the song was often missed — the
+     * pair then fell back on the player's own faders, which play the drawing's lines but have no
+     * repeat and no voices' cut to play. Inside the window's first knot every lane is neutral, so an
+     * arm that comes early plays nothing.
      */
-    const val SEGUE_ARM_LEAD_MS = 1_500L
+    const val SEGUE_ARM_LEAD_MS = 3_000L
     const val SEGUE_ARM_MIN_MS = 500L
     /** How far ahead of what is heard the audio chain may be working. */
     private const val SEGUE_PLACE_SLACK_MS = 5_000L

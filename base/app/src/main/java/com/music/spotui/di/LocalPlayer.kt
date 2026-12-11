@@ -1098,8 +1098,15 @@ object LocalPlayer {
             if (fade != null && pos <= exitMs && d.playbackState == Player.STATE_READY) {
                 d.volume = 0f
                 stageB?.disarm()
+                // The faders play the drawing's lines and nothing else: a repeat and a voices' cut
+                // live in the audio chain, so they go with it. Said in the journal, not left silent.
+                val lost = run.plan.segue?.let { s ->
+                    val loops = s.gestures.size
+                    val cuts = s.lanes.count { it.target == app.myspoti.automix.segue.Target.VOCAL_SPLIT }
+                    if (loops > 0 || cuts > 0) " ($loops repeat(s), $cuts voice cut(s) of the drawing are not played)" else ""
+                } ?: ""
                 run.plan = fade
-                com.music.spotui.automix.AutoMix.journal("segue chain not ready: keeping the prepared deck for a volume fade at the original cue")
+                com.music.spotui.automix.AutoMix.journal("segue chain not ready: keeping the prepared deck for a volume fade at the original cue$lost")
             } else {
                 cancelMix("segue not ready $lead ms before the cue (chain ${stageA?.marked}/${stageB?.marked}, buffered ${d.totalBufferedDuration} ms); replanning")
             }

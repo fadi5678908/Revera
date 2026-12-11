@@ -163,9 +163,14 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
     var edit by remember { mutableStateOf(MixEdits.get(contextUri, a.url) ?: MixEdit()) }
     // Every change the listener makes, so the top bar's undo can walk back through them.
     val history = remember { mutableStateListOf<MixEdit>() }
+    // A drag sends its position every frame: the whole drag is one step to undo, not a hundred,
+    // and the list is not rewritten a hundred times while the finger is down.
+    val lastChangeAt = remember { longArrayOf(0L) }
     fun change(next: MixEdit) {
         if (next == edit) return
-        history.add(edit)
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastChangeAt[0] > 600L) history.add(edit)
+        lastChangeAt[0] = now
         edit = next
     }
 
@@ -184,7 +189,45 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
     // are one number, not two that nearly agree.
     val windowSec = app.myspoti.automix.MixWindow.windowSec(edit.bars, bpmA?.toDouble())
     // A few seconds of the first song first, so the player can prepare the second one for the mix.
-    val previewLead = 6.0
+    // Ten, not six: the deck is armed in the last three seconds before the cue, and only once both
+    // songs are placed and buffered. A lead too short left the pair on the faders — no repeat, no
+    // voices' cut: both play in the audio chain, and a fader has nothing to play them on.
+    val previewLead = 10.0
+
+    // What the engine makes of the pair as it is drawn. A drawing plays in the audio chain only when
+    // the plan engine writes a data plan for the pair; refused, the same lines fall back on the
+    // player's own faders, where a repeat and a voices' cut have nothing to play on and go silently.
+    // This line says which of the two it is, so the page never leaves that to be guessed.
+    val engineNote by produceState<EngineNote?>(initialValue = null, edit, analysisA, analysisB) {
+        val ra = analysisA
+        val rb = analysisB
+        if (ra == null || rb == null) { value = null; return@produceState }
+        delay(250)
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            runCatching {
+                if (!com.music.spotui.automix.AutoMix.on) EngineNote(EngineNote.Kind.WAIT)
+                else if (com.music.spotui.automix.AutoMix.whyNot() != null) EngineNote(EngineNote.Kind.WAIT)
+                else if (!com.music.spotui.automix.AutoMix.segueActive) EngineNote(EngineNote.Kind.OFF)
+                else {
+                    val durA = a.durationMs / 1000.0
+                    val earliest = (durA * edit.aOut - windowSec).coerceAtLeast(0.0)
+                    val d = com.music.spotui.automix.AutoMix.decide(ra, rb, earliest, sameAlbum = false, listener = 1f, edit = edit)
+                    val plan = d.plan
+                    val bad = plan?.let { app.myspoti.automix.segue.SegueValidator.structural(it) } ?: emptyList()
+                    when {
+                        plan == null -> EngineNote(EngineNote.Kind.FADERS, why = d.why.take(60))
+                        bad.isNotEmpty() -> EngineNote(EngineNote.Kind.INVALID, why = bad.joinToString(", ") { it.name })
+                        else -> EngineNote(
+                            EngineNote.Kind.DECK,
+                            sec = plan.span.lengthUs / 1_000_000.0,
+                            loops = plan.gestures.size,
+                            cuts = plan.lanes.count { it.target == app.myspoti.automix.segue.Target.VOCAL_SPLIT },
+                        )
+                    }
+                }
+            }.getOrElse { EngineNote(EngineNote.Kind.INVALID, why = it.message?.take(60) ?: "error") }
+        }
+    }
 
     /**
      * The preview is the pair played here, for real: the edit is heard (the planner reads it, the
@@ -204,6 +247,13 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
         if (!reachable(a) || !reachable(next)) {
             Toast.makeText(context, context.getString(R.string.transition_preview_no_audio), Toast.LENGTH_LONG).show()
             return
+        }
+        // Before it is heard, which way it will be heard: a pair the engine has no data plan for
+        // plays its lines on the faders, and a repeat or a voices' cut is lost there — said now
+        // rather than left to be wondered at.
+        val flat = engineNote?.kind
+        if (flat == EngineNote.Kind.FADERS || flat == EngineNote.Kind.INVALID) {
+            Toast.makeText(context, context.getString(R.string.transition_preview_flat), Toast.LENGTH_LONG).show()
         }
         MixEdits.hear(contextUri, a.url, edit)
         runCatching { com.music.spotui.di.LocalPlayer.autoMixSettingsChanged() }
@@ -337,6 +387,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
                 UnknownNextRow()
             }
             MixStatusLine(edit = edit, bpmA = bpmA, a = a, b = b)
+            EngineLine(engineNote)
             Spacer(Modifier.height(10.dp))
             PresetsTitle()
             Spacer(Modifier.height(14.dp))
@@ -819,9 +870,16 @@ private fun WaveWindow(
         val wPx = constraints.maxWidth.toFloat()
         val hPx = with(localDensity) { WAVE_HEIGHT.toPx() }
         fun dp(v: Float) = with(localDensity) { v.dp.toPx() }
-        val geom = waveGeometry(wPx, hPx, { v -> dp(v) }, left, right, edit)
+        // The finger owns the line. What the drag has drawn so far is kept here and drawn at once,
+        // without waiting for the page above to recompose and hand the edit back down; a drag that
+        // had to wait for that round trip is the lag that was felt. The same value is handed to the
+        // page on every frame (the plan, the read-out and the entry on disk all follow it), and the
+        // hand-back is dropped when the finger lifts, where the two agree.
+        var dragEdit by remember { mutableStateOf<MixEdit?>(null) }
+        val shown = dragEdit ?: edit
+        val geom = waveGeometry(wPx, hPx, { v -> dp(v) }, left, right, shown)
         val live = rememberUpdatedState(geom)
-        val liveEdit = rememberUpdatedState(edit)
+        val liveEdit = rememberUpdatedState(shown)
         Box(Modifier.fillMaxWidth()) {
             Box(
                 Modifier
@@ -837,22 +895,24 @@ private fun WaveWindow(
                             onDragStart = { at ->
                                 grab = if (!editable) 0 else nearestGrip(at.x, at.y, live.value, liveEdit.value, dp(30f))
                             },
+                            onDragEnd = { dragEdit = null },
+                            onDragCancel = { dragEdit = null },
                             onDrag = { change, _ ->
                                 val g = live.value
                                 val e = liveEdit.value
                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                 val span = (right - left).coerceAtLeast(0.01f)
                                 val at = ((change.position.x / w - left) / span).coerceIn(0f, 1f)
-                                when {
+                                val nextEdit: MixEdit? = when {
                                     // Each repeat's two ends, kept apart by a stretch that can be heard.
                                     grab == LOOP_1A ->
-                                        onChange(e.copy(loopA = e.loopA.copy(from = at.coerceAtMost(e.loopA.to - MIN_SPAN).coerceAtLeast(0f))))
+                                        e.copy(loopA = e.loopA.copy(from = at.coerceAtMost(e.loopA.to - MIN_SPAN).coerceAtLeast(0f)))
                                     grab == LOOP_1B ->
-                                        onChange(e.copy(loopA = e.loopA.copy(to = at.coerceAtLeast(e.loopA.from + MIN_SPAN).coerceAtMost(1f))))
+                                        e.copy(loopA = e.loopA.copy(to = at.coerceAtLeast(e.loopA.from + MIN_SPAN).coerceAtMost(1f)))
                                     grab == LOOP_2A ->
-                                        onChange(e.copy(loopB = e.loopB.copy(from = at.coerceAtMost(e.loopB.to - MIN_SPAN).coerceAtLeast(0f))))
+                                        e.copy(loopB = e.loopB.copy(from = at.coerceAtMost(e.loopB.to - MIN_SPAN).coerceAtLeast(0f)))
                                     grab == LOOP_2B ->
-                                        onChange(e.copy(loopB = e.loopB.copy(to = at.coerceAtLeast(e.loopB.from + MIN_SPAN).coerceAtMost(1f))))
+                                        e.copy(loopB = e.loopB.copy(to = at.coerceAtLeast(e.loopB.from + MIN_SPAN).coerceAtMost(1f)))
                                     grab > 0 -> {
                                         val index = (grab - 1) / GRIPS
                                         val slot = (grab - 1) % GRIPS
@@ -866,10 +926,16 @@ private fun WaveWindow(
                                             slot == 2 -> ref.line.copy(to = at.coerceAtLeast(ref.line.start + MIN_SPAN).coerceAtMost(1f))
                                             else -> withPoint(ref.line, slot - 3, at, if (ref.voices) cut else level)
                                         }
-                                        onChange(withLine(e, index, next))
+                                        withLine(e, index, next)
                                     }
-                                    else -> onScrub(at)
+                                    else -> null
                                 }
+                                // Drawn now, handed over now: the scrub is the only thing a drag away
+                                // from a grip does, and it is the playhead's, not the plan's.
+                                if (nextEdit != null) {
+                                    dragEdit = nextEdit
+                                    onChange(nextEdit)
+                                } else onScrub(at)
                             },
                         )
                     }
@@ -1272,6 +1338,45 @@ private fun BoxWithConstraintsCompat(modifier: Modifier, content: @Composable an
  * saving data on a mobile network, a song its analyser has not reached…).
  */
 @Composable
+/** Which of the two ways this pair will be heard, as the engine itself answers it. */
+private data class EngineNote(
+    val kind: Kind,
+    val sec: Double = 0.0,
+    val loops: Int = 0,
+    val cuts: Int = 0,
+    val why: String = "",
+) {
+    enum class Kind { WAIT, OFF, DECK, FADERS, INVALID }
+}
+
+/**
+ * One line under the panels: the plan engine's own answer for this pair — a data plan (the lines,
+ * the repeats and the voices' cut all play in the audio chain), or the player's faders (the lines
+ * only), or the pair refused and why. Small and grey: it is a read-out, not a control.
+ */
+@Composable
+private fun EngineLine(note: EngineNote?) {
+    if (note != null && note.kind == EngineNote.Kind.WAIT) return
+    val text = when (note?.kind) {
+        null -> stringResource(R.string.transition_engine_waiting)
+        EngineNote.Kind.WAIT -> return
+        EngineNote.Kind.OFF -> stringResource(R.string.transition_engine_off)
+        EngineNote.Kind.DECK -> stringResource(R.string.transition_engine_deck, note.sec, note.loops, note.cuts)
+        EngineNote.Kind.FADERS -> stringResource(R.string.transition_engine_faders)
+        EngineNote.Kind.INVALID -> stringResource(R.string.transition_engine_invalid, note.why)
+    }
+    Text(
+        text,
+        color = when (note?.kind) {
+            EngineNote.Kind.DECK -> Color(0xFF9BD39B)
+            EngineNote.Kind.INVALID, EngineNote.Kind.OFF -> Color(0xFFF0C24A)
+            else -> Color(0xFF8A8A8A)
+        },
+        fontSize = 10.sp,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 1.dp),
+    )
+}
+
 private fun MixStatusLine(edit: MixEdit, bpmA: Int?, a: SongsModel, b: SongsModel?) {
     val why = com.music.spotui.automix.AutoMix.whyNot()
     val bars = edit.bars

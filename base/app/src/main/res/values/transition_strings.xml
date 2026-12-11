@@ -61,4 +61,11 @@
     <string name="settings_cover_motion_slide">Slide</string>
     <string name="settings_cover_motion_fade">Fade</string>
     <string name="settings_cover_motion_smooth">Smooth</string>
+    <!-- The one line under the panels that says which way the pair is heard (the engine's own answer). -->
+    <string name="transition_engine_waiting">Engine: reading the plan for this pair…</string>
+    <string name="transition_engine_deck">Engine: data plan, %1$.1f s of window · %2$d repeats · %3$d voice cuts — all played in the audio chain.</string>
+    <string name="transition_engine_faders">Engine: no data plan for this pair — the lines play on the player\'s own faders, where a repeat and a voice cut have nothing to play on.</string>
+    <string name="transition_engine_off">Engine: data plans are off (Settings › Transitions) — a repeat and a voice cut need them.</string>
+    <string name="transition_engine_invalid">Engine: the plan cannot be played (%1$s).</string>
+    <string name="transition_preview_flat">The engine has no data plan for this pair: the lines will play on the player\'s own faders, where a repeat and a voice cut have nothing to play on.</string>
 </resources>
