@@ -42,7 +42,13 @@ data class SeguePlan(
     /** [valueMilli] is thousandths of the lane's unit; null is silence or neutrality (see [Target]). */
     data class Knot(val t: Int, val valueMilli: Long?, val form: KnotForm)
 
-    data class Gesture(val kind: GestureKind, val atUs: Long, val units: Int)
+    /**
+     * One gesture of the outgoing side. A [GestureKind.LOOP] holds [units] microseconds of the song
+     * at [atUs] and repeats them; [count] says how many passes it makes, 0 looping to the end of the
+     * window as the planner's own repeats do. After the last pass the song carries on where it
+     * stands, so a repeat of a listener's choosing closes instead of running the window out.
+     */
+    data class Gesture(val kind: GestureKind, val atUs: Long, val units: Int, val count: Int = 0)
 
     fun side(which: LaneSide): Side = if (which == LaneSide.OUTGOING) outgoing else incoming
     fun lanesOf(which: LaneSide): List<Lane> = lanes.filter { it.side == which }

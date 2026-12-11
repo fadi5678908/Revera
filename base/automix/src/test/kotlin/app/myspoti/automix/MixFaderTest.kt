@@ -136,4 +136,51 @@ class MixFaderTest {
         assertEquals(0.0, f.levels(0.6).gainA, 1e-6)
         assertTrue(f.levels(0.8).gainB > 0.5)
     }
+
+    // ── Points on the line: the drawing is not one bend any more ──
+
+    @Test
+    fun `a point on the line moves the level where it is put`() {
+        // A line that is full to 70%, dips to nothing at 80%, and stays silent: a shape one bend cannot draw.
+        val l = MixCurve.Line(points = listOf(MixCurve.Point(0.7f, 1f), MixCurve.Point(0.8f, 0f)))
+        assertEquals(1.0, MixCurve.level(0.65, l, outgoing = true), 1e-3)
+        assertTrue(MixCurve.level(0.75, l, outgoing = true) in 0.05..0.95)
+        assertEquals(0.0, MixCurve.level(0.85, l, outgoing = true), 1e-3)
+    }
+
+    @Test
+    fun `points keep the line flat outside its span`() {
+        val l = MixCurve.Line(0.2f, 0.6f, points = listOf(MixCurve.Point(0.4f, 0.25f)))
+        assertEquals(1.0, MixCurve.level(0.1, l, outgoing = true), 1e-9)
+        assertEquals(0.0, MixCurve.level(0.7, l, outgoing = true), 1e-9)
+        assertEquals(0.25, MixCurve.level(0.4, l, outgoing = true), 1e-3)
+    }
+
+    @Test
+    fun `the voices' line takes the depths of its points`() {
+        val l = MixCurve.Line(shape = 0f, points = listOf(MixCurve.Point(0.3f, 1f), MixCurve.Point(0.6f, 0.2f)))
+        assertEquals(0.0, MixCurve.voiceDepth(0.0, l), 1e-9)
+        assertTrue(MixCurve.voiceDepth(0.05, l) < 0.2)
+        assertEquals(1.0, MixCurve.voiceDepth(0.3, l), 1e-3)
+        assertEquals(0.2, MixCurve.voiceDepth(0.6, l), 1e-3)
+        assertEquals(0.0, MixCurve.voiceDepth(1.0, l), 1e-9)
+        assertTrue(MixCurve.voiceDepth(0.95, l) < 0.05)
+    }
+
+    @Test
+    fun `the deck plays the points, not the single bend`() {
+        val simple = MixCurve.Line()
+        val drawn = MixCurve.Line(points = listOf(MixCurve.Point(0.5f, 0f)))
+        val plan = deck()
+        val a = MixCurve.shape(plan, simple, simple, MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f))
+        val b = MixCurve.shape(plan, drawn, simple, MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f))
+        fun outgoingLevel(p: app.myspoti.automix.segue.SeguePlan, at: Double): Long? {
+            val lane = p.lanes.first { it.side == app.myspoti.automix.segue.LaneSide.OUTGOING && it.target == app.myspoti.automix.segue.Target.LEVEL }
+            val t = Math.round(at * app.myspoti.automix.segue.SegueFormat.T_MAX).toInt()
+            return lane.knots.minByOrNull { Math.abs(it.t - t) }?.valueMilli
+        }
+        // Halfway: the plain line is still up, the drawn one is already down.
+        assertTrue((outgoingLevel(a, 0.5) ?: -1000L) > -6000L)
+        assertEquals(null, outgoingLevel(b, 0.5))
+    }
 }

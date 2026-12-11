@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 package app.myspoti.automix
 
+import app.myspoti.automix.segue.GestureKind
 import app.myspoti.automix.segue.KnotForm
 import app.myspoti.automix.segue.LaneSide
 import app.myspoti.automix.segue.SegueFormat
@@ -39,11 +40,46 @@ object MixCurve {
      * [shape] is the music's bend (0.5 is the equal-power blend) or, for the voices, the depth
      * (0 … 1) of the cut.
      */
-    data class Line(val from: Float = 0f, val to: Float = 1f, val shape: Float = 0.5f) {
+    data class Line(
+        val from: Float = 0f,
+        val to: Float = 1f,
+        val shape: Float = 0.5f,
+        /**
+         * Points the listener put on the line itself: each its own place in the window and its own
+         * level there (1 = whole, 0 = silent; for the voices, the depth of the cut). With one of
+         * them the line stops being a single bend and becomes whatever was drawn.
+         */
+        val points: List<Point> = emptyList(),
+    ) {
         val start: Float get() = from.coerceIn(0f, 0.98f)
         val end: Float get() = to.coerceIn(start + 0.02f, 1f)
         /** No setting of the listener's: the line runs the whole window, unhurried, uncut. */
-        val neutral: Boolean get() = start <= 0.001f && end >= 0.999f
+        val neutral: Boolean get() = start <= 0.001f && end >= 0.999f && points.isEmpty()
+
+        /** The line's own points, kept inside its span and in order. */
+        val inside: List<Point> by lazy {
+            points
+                .map { Point(it.x.coerceIn(0f, 1f), it.y.coerceIn(0f, 1f)) }
+                .filter { it.x > start + 0.005f && it.x < end - 0.005f }
+                .sortedBy { it.x }
+        }
+
+        /** The line read as a whole: its two ends and the points between, for the faders and the voices. */
+        internal val controlUp: List<Point> by lazy { (listOf(Point(start, 1f)) + inside + Point(end, 0f)).sortedBy { it.x } }
+        internal val controlDown: List<Point> by lazy { (listOf(Point(start, 0f)) + inside + Point(end, 1f)).sortedBy { it.x } }
+        internal val controlVoices: List<Point> by lazy { (listOf(Point(start, 0f)) + inside + Point(end, 0f)).sortedBy { it.x } }
+    }
+
+    /** One point of a line: [x] its share of the window, [y] the level there. */
+    data class Point(val x: Float, val y: Float)
+
+    /**
+     * A repeat the listener drew: the stretch of the window between [from] and [to], played [count]
+     * times, then the songs carry on from where that leaves them. A count of 0 is no repeat at all.
+     */
+    data class Loop(val from: Float = 0.25f, val to: Float = 0.5f, val count: Int = 2) {
+        val start: Float get() = from.coerceIn(0f, 0.94f)
+        val end: Float get() = to.coerceIn(start + 0.06f, 1f)
     }
 
     /**
@@ -66,15 +102,40 @@ object MixCurve {
         val from = line.start.toDouble()
         val to = line.end.toDouble()
         val t = x.coerceIn(0.0, 1.0)
-        val g = when {
-            t <= from -> if (outgoing) 1.0 else 0.0
-            t >= to -> if (outgoing) 0.0 else 1.0
-            else -> {
-                val u = ((t - from) / (to - from)).coerceIn(0.0, 1.0)
-                if (outgoing) cos(PI / 2 * u.pow(exponent(line.shape))) else sin(PI / 2 * u.pow(exponent(line.shape)))
-            }
+        if (t <= from) return if (outgoing) 1.0 else 0.0
+        if (t >= to) return if (outgoing) 0.0 else 1.0
+        val g = if (line.inside.isEmpty()) {
+            val u = ((t - from) / (to - from)).coerceIn(0.0, 1.0)
+            if (outgoing) cos(PI / 2 * u.pow(exponent(line.shape))) else sin(PI / 2 * u.pow(exponent(line.shape)))
+        } else {
+            through(t, if (outgoing) line.controlUp else line.controlDown)
         }
         return g.coerceIn(0.0, 1.0)
+    }
+
+    /** The voices' depth at [x]: the arc of the line, or the points it was drawn with. */
+    fun voiceDepth(x: Double, line: Line): Double {
+        val from = line.start.toDouble()
+        val to = line.end.toDouble()
+        val t = x.coerceIn(0.0, 1.0)
+        if (t <= from || t >= to) return 0.0
+        if (line.inside.isEmpty()) return line.shape.coerceIn(0f, 1f).toDouble() * sin(PI * (t - from) / (to - from))
+        return through(t, line.controlVoices).coerceIn(0.0, 1.0)
+    }
+
+    /** The level at [t] along a control line, a smoothstep between each two points: a curve, not a corner. */
+    private fun through(t: Double, pts: List<Point>): Double {
+        if (pts.isEmpty()) return 0.0
+        if (t <= pts.first().x) return pts.first().y.toDouble()
+        if (t >= pts.last().x) return pts.last().y.toDouble()
+        var i = 0
+        while (i < pts.size - 2 && t > pts[i + 1].x) i++
+        val a = pts[i]
+        val b = pts[i + 1]
+        val span = (b.x - a.x).toDouble()
+        if (span <= 1e-6) return b.y.toDouble()
+        val u = ((t - a.x) / span).coerceIn(0.0, 1.0)
+        return a.y + (b.y - a.y) * (u * u * (3 - 2 * u))
     }
 
     fun reshape(plan: SeguePlan, shape: Float): SeguePlan =
@@ -101,11 +162,9 @@ object MixCurve {
         vocalB: Line,
         bars: Int? = null,
         lengthSec: Double? = null,
+        loop: Loop? = null,
     ): SeguePlan {
-        val levels = listOf(
-            lane(LaneSide.OUTGOING, musicA) { u -> cos(PI / 2 * u.pow(exponent(musicA.shape))) },
-            lane(LaneSide.INCOMING, musicB) { u -> sin(PI / 2 * u.pow(exponent(musicB.shape))) },
-        )
+        val levels = listOf(lane(LaneSide.OUTGOING, musicA), lane(LaneSide.INCOMING, musicB))
         val voices = buildList {
             if (!vocalA.neutral || vocalA.shape > 0.005f) add(vocalLane(LaneSide.OUTGOING, vocalA))
             if (!vocalB.neutral || vocalB.shape > 0.005f) add(vocalLane(LaneSide.INCOMING, vocalB))
@@ -120,7 +179,24 @@ object MixCurve {
                 unitKind = if (units != null) UnitKind.BAR else plan.span.unitKind,
             )
         } ?: plan.span
-        return plan.copy(lanes = levels + voices, span = window, gestures = emptyList())
+        // The one gesture Custom may keep: the listener's own repeat. The planner's gestures are its
+        // ornaments and go with the rest of its sound; a repeat the listener drew is the drawing.
+        val repeat = loop?.takeIf { it.count > 0 }?.let { l ->
+            val outgoing = plan.side(LaneSide.OUTGOING)
+            val from = l.start.toDouble()
+            val share = (l.end - l.start).coerceAtLeast(0.01f).toDouble()
+            val atUs = outgoing.anchorUs +
+                Math.round(from * window.lengthUs * SegueFormat.RATE_NOMINAL / outgoing.ratePpm)
+            listOf(
+                SeguePlan.Gesture(
+                    GestureKind.LOOP,
+                    atUs,
+                    Math.round(share * window.lengthUs).toInt().coerceAtLeast(1),
+                    l.count,
+                ),
+            )
+        }.orEmpty()
+        return plan.copy(lanes = levels + voices, span = window, gestures = repeat)
     }
 
     /** The exponent of the position a gain is read at: 0.25 … 4, the middle being the equal-power blend. */
@@ -132,12 +208,9 @@ object MixCurve {
 
     /** The voices' line: flat outside its span, deepest at its middle. */
     private fun vocalLane(side: LaneSide, line: Line): SeguePlan.Lane {
-        val from = line.start
-        val to = line.end
-        val depth = line.shape.coerceIn(0f, 1f)
         val knots = (0..STEPS).map { i ->
             val x = i.toDouble() / STEPS
-            val v = if (x <= from || x >= to) 0.0 else depth * sin(PI * (x - from) / (to - from))
+            val v = voiceDepth(x, line)
             SeguePlan.Knot(
                 Math.round(x * SegueFormat.T_MAX).toInt(),
                 Math.round(v * SegueFormat.VALUE_SCALE),
@@ -148,18 +221,12 @@ object MixCurve {
         return SeguePlan.Lane(side, Target.VOCAL_SPLIT, SegueUnit.RATIO, knots)
     }
 
-    /** A song's fader: full until its line starts, its own bend along it, silent once it ends. */
-    private fun lane(side: LaneSide, line: Line, gain: (Double) -> Double): SeguePlan.Lane {
-        val from = line.start
-        val to = line.end
+    /** A song's fader: full until its line starts, its own bend (and points) along it, silent after it. */
+    private fun lane(side: LaneSide, line: Line): SeguePlan.Lane {
         val outgoing = side == LaneSide.OUTGOING
         val knots = (0..STEPS).map { i ->
             val x = i.toDouble() / STEPS
-            val g = when {
-                x <= from -> if (outgoing) 1.0 else 0.0
-                x >= to -> if (outgoing) 0.0 else 1.0
-                else -> gain((x - from) / (to - from))
-            }.coerceIn(0.0, 1.0)
+            val g = level(x, line, outgoing)
             val milli = if (g <= 0.0005) null else Math.round(20.0 * log10(g) * SegueFormat.VALUE_SCALE)
             SeguePlan.Knot(Math.round(x * SegueFormat.T_MAX).toInt(), milli, KnotForm.Ramp)
         }.toMutableList()

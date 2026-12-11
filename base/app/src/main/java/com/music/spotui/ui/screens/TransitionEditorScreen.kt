@@ -302,10 +302,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
                 onScrub = { scrub = it },
                 onTogglePreview = { if (previewing) stopPreview() else startPreview() },
                 onPickBars = { change(edit.copy(bars = it)) },
-                onMusicA = { change(edit.copy(musicA = it)) },
-                onMusicB = { change(edit.copy(musicB = it)) },
-                onVocalA = { change(edit.copy(vocalA = it)) },
-                onVocalB = { change(edit.copy(vocalB = it)) },
+                onChange = { change(it) },
                 pillText = if (previewing) stringResource(R.string.transition_preview_stop)
                 else stringResource(R.string.transition_preview),
             )
@@ -313,6 +310,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
             Spacer(Modifier.height(22.dp))
             if (edit.preset == MixEdit.Preset.CUSTOM) {
                 CurveLegend(edit)
+                LoopRow(edit = edit, onChange = { change(it) })
             }
             if (b != null) {
                 SongSection(
@@ -608,6 +606,142 @@ private class WaveGeom(
 /** The closest a line's two ends may come: a line shorter than this would be a step. */
 private const val MIN_SPAN = 0.06f
 
+/** Slots per line in the window's grips: its start, its middle, its end, then its points. */
+private const val GRIPS = 8
+
+/** Points a line may hold: enough to draw a shape, few enough to still catch one with a thumb. */
+private const val MAX_POINTS = 4
+
+/** The repeat's two ends, named outside the grips' own numbering. */
+private const val LOOP_A = 100
+private const val LOOP_B = 101
+
+/** The four lines in the order the window counts them, each with whether it is a voices line. */
+private fun linesOf(e: MixEdit): List<Pair<app.myspoti.automix.MixCurve.Line, Boolean>> = listOf(
+    e.musicA to false,
+    e.musicB to false,
+    e.vocalA to true,
+    e.vocalB to true,
+)
+
+/** The edit with one of those four lines replaced. */
+private fun withLine(e: MixEdit, index: Int, line: app.myspoti.automix.MixCurve.Line): MixEdit = when (index) {
+    0 -> e.copy(musicA = line)
+    1 -> e.copy(musicB = line)
+    2 -> e.copy(vocalA = line)
+    else -> e.copy(vocalB = line)
+}
+
+/** A line with its [index]th point moved to [at] of the window and [value] of its own scale. */
+private fun withPoint(
+    line: app.myspoti.automix.MixCurve.Line,
+    index: Int,
+    at: Float,
+    value: Float,
+): app.myspoti.automix.MixCurve.Line {
+    if (index !in line.points.indices) return line
+    val points = line.points.toMutableList()
+    points[index] = app.myspoti.automix.MixCurve.Point(
+        x = at.coerceIn(line.start + 0.005f, line.end - 0.005f),
+        y = value.coerceIn(0f, 1f),
+    )
+    return line.copy(points = points)
+}
+
+/** Where a point of a line sits, in the canvas' pixels: a music level from the floor, a cut from flat. */
+private fun pointPx(
+    g: WaveGeom,
+    line: app.myspoti.automix.MixCurve.Line,
+    p: app.myspoti.automix.MixCurve.Point,
+    voices: Boolean,
+): Offset {
+    val x = g.l + (g.r - g.l) * p.x.coerceIn(0f, 1f)
+    val y = if (voices) g.creamTop + g.creamH * 0.5f + g.range * p.y.coerceIn(0f, 1f)
+    else g.top + (g.bottom - g.top) * (1f - p.y.coerceIn(0f, 1f))
+    return Offset(x, y)
+}
+
+/** The grip nearest the finger: a line's end, its middle, one of its points, or the repeat's ends. */
+private fun nearestGrip(x: Float, y: Float, g: WaveGeom, e: MixEdit, near: Float): Int {
+    val geoms = listOf(g.musicA, g.musicB, g.vocalA, g.vocalB)
+    var best = 0
+    var bestD = near
+    linesOf(e).forEachIndexed { i, (line, voices) ->
+        val geom = geoms[i]
+        val grips = buildList {
+            add(0 to geom.start)
+            // A line with points has no middle grip: the points are its shape now.
+            if (line.points.isEmpty()) add(1 to geom.mid)
+            add(2 to geom.end)
+            line.points.forEachIndexed { k, p -> if (k < MAX_POINTS) add(3 + k to pointPx(g, line, p, voices)) }
+        }
+        for ((slot, p) in grips) {
+            val d = dist(x, y, p.x, p.y)
+            if (d <= bestD) { bestD = d; best = i * GRIPS + slot + 1 }
+        }
+    }
+    if (e.loopOn) {
+        for ((slot, f) in listOf(LOOP_A to e.loopFrom, LOOP_B to e.loopTo)) {
+            val d = dist(x, y, g.l + (g.r - g.l) * f.coerceIn(0f, 1f), g.top)
+            if (d <= bestD) { bestD = d; best = slot }
+        }
+    }
+    return best
+}
+
+/** A long press on a line puts a point on it, at the height of the finger. */
+private fun addPointAt(
+    p: Offset,
+    g: WaveGeom,
+    e: MixEdit,
+    left: Float,
+    right: Float,
+    width: Float,
+    near: Float,
+    onChange: (MixEdit) -> Unit,
+) {
+    val span = (right - left).coerceAtLeast(0.01f)
+    val at = ((p.x / width.coerceAtLeast(1f) - left) / span).coerceIn(0f, 1f)
+    val creamMid = g.creamTop + g.creamH * 0.5f
+    var bestIndex = -1
+    var bestD = near
+    linesOf(e).forEachIndexed { i, (line, voices) ->
+        if (at <= line.start + 0.02f || at >= line.end - 0.02f) return@forEachIndexed
+        val d = if (voices) {
+            kotlin.math.abs(p.y - (creamMid + g.range * app.myspoti.automix.MixCurve.voiceDepth(at.toDouble(), line).toFloat()))
+        } else {
+            val level = app.myspoti.automix.MixCurve.level(at.toDouble(), line, outgoing = i == 0).toFloat()
+            kotlin.math.abs(p.y - (g.top + (g.bottom - g.top) * (1f - level)))
+        }
+        if (d < bestD) { bestD = d; bestIndex = i }
+    }
+    if (bestIndex < 0) return
+    val (line, voices) = linesOf(e)[bestIndex]
+    if (line.points.size >= MAX_POINTS) return
+    val level = (1f - (p.y - g.top) / (g.bottom - g.top).coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val cut = ((p.y - creamMid) / g.range.coerceAtLeast(1f)).coerceIn(0f, 1f)
+    val x = at.coerceIn(line.start + 0.01f, line.end - 0.01f)
+    val point = app.myspoti.automix.MixCurve.Point(x, if (voices) cut else level)
+    onChange(withLine(e, bestIndex, line.copy(points = line.points + point)))
+}
+
+/** Two taps on a point take it off its line. */
+private fun removePointAt(p: Offset, g: WaveGeom, e: MixEdit, near: Float, onChange: (MixEdit) -> Unit) {
+    var bestIndex = -1
+    var bestK = -1
+    var bestD = near
+    linesOf(e).forEachIndexed { i, (line, voices) ->
+        line.points.forEachIndexed { k, pt ->
+            val q = pointPx(g, line, pt, voices)
+            val d = dist(p.x, p.y, q.x, q.y)
+            if (d <= bestD) { bestD = d; bestIndex = i; bestK = k }
+        }
+    }
+    if (bestIndex < 0) return
+    val line = linesOf(e)[bestIndex].first
+    onChange(withLine(e, bestIndex, line.copy(points = line.points.filterIndexed { k, _ -> k != bestK })))
+}
+
 /**
  * The window between the two songs: the outgoing song's levels rise from the floor of each band and
  * the incoming one's hang from its ceiling, a cream lane of the middle band between them, the
@@ -630,10 +764,8 @@ private fun WaveWindow(
     onScrub: (Float) -> Unit,
     onTogglePreview: () -> Unit,
     onPickBars: (Int) -> Unit,
-    onMusicA: (app.myspoti.automix.MixCurve.Line) -> Unit,
-    onMusicB: (app.myspoti.automix.MixCurve.Line) -> Unit,
-    onVocalA: (app.myspoti.automix.MixCurve.Line) -> Unit,
-    onVocalB: (app.myspoti.automix.MixCurve.Line) -> Unit,
+    /** Everything the window itself changes: a line's ends or shape, a point on it, the repeat. */
+    onChange: (MixEdit) -> Unit,
     pillText: String,
 ) {
     val half = (0.10f + 0.34f * (edit.bars / 16f)).coerceIn(0.12f, 0.44f)
@@ -659,25 +791,13 @@ private fun WaveWindow(
                     .height(WAVE_HEIGHT)
                     .clip(RoundedCornerShape(14.dp))
                     .background(CanvasFill)
-                    // A grip under the finger moves that line; anywhere else scrubs the window.
-                    // Twelve grips: each line's start, its middle (its shape) and its end.
+                    // A grip under the finger moves that line (or one of its points); anywhere else
+                    // scrubs the window. Four lines of up to four points each, and the repeat's ends.
                     .pointerInput(left, right, editable) {
                         var grab = 0
-                        fun nearest(x: Float, y: Float, g: WaveGeom, near: Float): Int {
-                            val lines = listOf(g.musicA, g.musicB, g.vocalA, g.vocalB)
-                            var best = 0
-                            var bestD = near
-                            lines.forEachIndexed { i, line ->
-                                listOf(line.start, line.mid, line.end).forEachIndexed { j, p ->
-                                    val d = dist(x, y, p.x, p.y)
-                                    if (d <= bestD) { bestD = d; best = i * 3 + j + 1 }
-                                }
-                            }
-                            return best
-                        }
                         detectDragGestures(
                             onDragStart = { at ->
-                                grab = if (!editable) 0 else nearest(at.x, at.y, live.value, dp(30f))
+                                grab = if (!editable) 0 else nearestGrip(at.x, at.y, live.value, liveEdit.value, dp(30f))
                             },
                             onDrag = { change, _ ->
                                 val g = live.value
@@ -687,37 +807,44 @@ private fun WaveWindow(
                                 val at = ((change.position.x / w - left) / span).coerceIn(0f, 1f)
                                 val y = change.position.y
                                 val h = (g.bottom - g.top).coerceAtLeast(1f)
-                                val creamY = g.creamTop + g.creamH * 0.5f
                                 // A middle grip reads the finger as the line's own shape where it sits.
                                 val level = (1f - (y - g.top) / h).coerceIn(0.02f, 1f)
-                                val cut = ((y - creamY) / g.range.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                                fun moveStart(l: app.myspoti.automix.MixCurve.Line) =
-                                    l.copy(from = at.coerceAtMost(l.end - MIN_SPAN).coerceAtLeast(0f))
-                                fun moveEnd(l: app.myspoti.automix.MixCurve.Line) =
-                                    l.copy(to = at.coerceAtLeast(l.start + MIN_SPAN).coerceAtMost(1f))
-                                when (grab) {
-                                    1 -> onMusicA(moveStart(e.musicA))
-                                    2 -> onMusicA(e.musicA.copy(shape = shapeAt(level, 0.5f, outgoing = true)))
-                                    3 -> onMusicA(moveEnd(e.musicA))
-                                    4 -> onMusicB(moveStart(e.musicB))
-                                    5 -> onMusicB(e.musicB.copy(shape = shapeAt(level, 0.5f, outgoing = false)))
-                                    6 -> onMusicB(moveEnd(e.musicB))
-                                    7 -> onVocalA(moveStart(e.vocalA))
-                                    8 -> onVocalA(e.vocalA.copy(shape = cut))
-                                    9 -> onVocalA(moveEnd(e.vocalA))
-                                    10 -> onVocalB(moveStart(e.vocalB))
-                                    11 -> onVocalB(e.vocalB.copy(shape = cut))
-                                    12 -> onVocalB(moveEnd(e.vocalB))
+                                val cut = ((y - g.creamTop - g.creamH * 0.5f) / g.range.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                when {
+                                    // The repeat: its two ends, kept apart by a stretch that can be heard.
+                                    grab == LOOP_A -> onChange(e.copy(loopFrom = at.coerceAtMost(e.loopTo - MIN_SPAN).coerceAtLeast(0f)))
+                                    grab == LOOP_B -> onChange(e.copy(loopTo = at.coerceAtLeast(e.loopFrom + MIN_SPAN).coerceAtMost(1f)))
+                                    grab > 0 -> {
+                                        val index = (grab - 1) / GRIPS
+                                        val slot = (grab - 1) % GRIPS
+                                        val (line, voices) = linesOf(e)[index]
+                                        val next = when {
+                                            slot == 0 -> line.copy(from = at.coerceAtMost(line.end - MIN_SPAN).coerceAtLeast(0f))
+                                            slot == 1 -> line.copy(shape = if (voices) cut else shapeAt(level, 0.5f, outgoing = index == 0))
+                                            slot == 2 -> line.copy(to = at.coerceAtLeast(line.start + MIN_SPAN).coerceAtMost(1f))
+                                            else -> withPoint(line, slot - 3, at, if (voices) cut else level)
+                                        }
+                                        onChange(withLine(e, index, next))
+                                    }
                                     else -> onScrub(at)
                                 }
                             },
                         )
                     }
-                    .pointerInput(left, right) {
-                        detectTapGestures { p ->
-                            val f = (p.x / size.width.toFloat() - left) / (right - left)
-                            onScrub(f.coerceIn(0f, 1f))
-                        }
+                    // Long press on a line adds a point of the listener's; two taps take one away.
+                    .pointerInput(left, right, editable) {
+                        detectTapGestures(
+                            onTap = { p ->
+                                val f = (p.x / size.width.toFloat() - left) / (right - left)
+                                onScrub(f.coerceIn(0f, 1f))
+                            },
+                            onLongPress = { p ->
+                                if (editable) addPointAt(p, live.value, liveEdit.value, left, right, size.width.toFloat(), dp(46f), onChange)
+                            },
+                            onDoubleTap = { p ->
+                                if (editable) removePointAt(p, live.value, liveEdit.value, dp(34f), onChange)
+                            },
+                        )
                     },
             ) {
                 Canvas(Modifier.fillMaxSize()) {
@@ -826,14 +953,15 @@ private fun WaveWindow(
                     )
                     drawPath(musicPath(edit.musicB, outgoing = false), Cream, style = Stroke(width = 2.0.dp.toPx()))
 
-                    // The voices: each song's own line over its own span, as deep as its middle says.
+                    // The voices: each song's own line over its own span, as deep as its middle says —
+                    // or as deep as the points the listener put on it.
                     fun voicePath(line: app.myspoti.automix.MixCurve.Line): Path {
                         val p = Path()
                         val creamMid = creamTop + creamH * 0.5f
                         for (i in 0..36) {
                             val u = i / 36f
                             val t = line.start + (line.end - line.start) * u
-                            val yy = creamMid + geom.range * line.shape.coerceIn(0f, 1f) * sin(PI * u).toFloat()
+                            val yy = creamMid + geom.range * app.myspoti.automix.MixCurve.voiceDepth(t.toDouble(), line).toFloat()
                             if (i == 0) p.moveTo(xOf(t), yy) else p.lineTo(xOf(t), yy)
                         }
                         return p
@@ -864,21 +992,44 @@ private fun WaveWindow(
                     drawCircle(PlayheadGreen, radius = 4.dp.toPx(), center = Offset(px, WAVE_EDGE.toPx() + 8.dp.toPx()))
 
                     if (editable) {
-                        // Twelve grips: each line's start, its middle (its shape) and its end.
                         fun grip(p: Offset, ring: Color, big: Boolean) {
                             val r = if (big) 8.dp.toPx() else 6.dp.toPx()
                             drawCircle(ring, radius = r, center = p)
                             drawCircle(Page, radius = r * 0.45f, center = p)
                         }
-                        fun line(l: LineGeom, ring: Color) {
-                            grip(l.start, ring.copy(alpha = 0.75f), big = false)
-                            grip(l.mid, ring, big = true)
-                            grip(l.end, ring.copy(alpha = 0.75f), big = false)
+                        // Each line's start, end and every point on it; its middle only while its
+                        // shape is still a single bend — a line with points is the points.
+                        fun grips(geom0: LineGeom, line: app.myspoti.automix.MixCurve.Line, ring: Color, voices: Boolean) {
+                            grip(geom0.start, ring.copy(alpha = 0.75f), big = false)
+                            if (line.points.isEmpty()) grip(geom0.mid, ring, big = true)
+                            grip(geom0.end, ring.copy(alpha = 0.75f), big = false)
+                            line.points.forEach { p -> grip(pointPx(geom, line, p, voices), ring, big = true) }
                         }
-                        line(geom.musicA, Color.White)
-                        line(geom.musicB, Cream)
-                        line(geom.vocalA, VocalBlue)
-                        line(geom.vocalB, VocalBlueSoft)
+                        grips(geom.musicA, edit.musicA, Color.White, voices = false)
+                        grips(geom.musicB, edit.musicB, Cream, voices = false)
+                        grips(geom.vocalA, edit.vocalA, VocalBlue, voices = true)
+                        grips(geom.vocalB, edit.vocalB, VocalBlueSoft, voices = true)
+
+                        // The repeat: the stretch it holds across the window, and its two ends.
+                        if (edit.loopOn) {
+                            val endA = xOf(edit.loopFrom.coerceIn(0f, 0.94f))
+                            val endB = xOf(edit.loopTo.coerceIn(edit.loopFrom + MIN_SPAN, 1f))
+                            drawRect(
+                                color = PlayheadGreen.copy(alpha = 0.10f),
+                                topLeft = Offset(endA, WAVE_EDGE.toPx()),
+                                size = Size((endB - endA).coerceAtLeast(1f), (h - WAVE_EDGE.toPx() - 6.dp.toPx()).coerceAtLeast(1f)),
+                            )
+                            listOf(endA, endB).forEach { px0 ->
+                                drawLine(
+                                    PlayheadGreen,
+                                    Offset(px0, WAVE_EDGE.toPx()),
+                                    Offset(px0, h - 6.dp.toPx()),
+                                    strokeWidth = 1.6.dp.toPx(),
+                                )
+                                drawCircle(PlayheadGreen, radius = 7.dp.toPx(), center = Offset(px0, geom.top))
+                                drawCircle(Page, radius = 3.dp.toPx(), center = Offset(px0, geom.top))
+                            }
+                        }
                     }
                 }
 
@@ -916,6 +1067,47 @@ private fun WaveWindow(
             // The length chip, on the panel's foot: half of it over the bars, half of it below them.
             Box(Modifier.align(Alignment.BottomCenter).offset(y = 16.dp)) {
                 BarsChip(bars = edit.bars, onPick = onPickBars)
+            }
+        }
+    }
+}
+
+/**
+ * The listener's repeat, under the window: on or off, and then how many passes the stretch they
+ * marked on the window makes before the songs carry on ([app.myspoti.automix.MixCurve.Loop]).
+ */
+@Composable
+private fun LoopRow(edit: MixEdit, onChange: (MixEdit) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = "↻ " + stringResource(R.string.transition_loop),
+            color = if (edit.loopOn) Color(0xFF101010) else Color(0xFFD7D7D7),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(if (edit.loopOn) PlayheadGreen else Color(0xFF2A2A2A))
+                .clickable { onChange(edit.copy(loopOn = !edit.loopOn)) }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+        if (edit.loopOn) {
+            Spacer(Modifier.width(10.dp))
+            MixEdit.LOOPS.forEach { n ->
+                Text(
+                    text = stringResource(R.string.transition_loop_times, n),
+                    color = if (edit.loopCount == n) Color(0xFF101010) else Color(0xFFD7D7D7),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (edit.loopCount == n) PlayheadGreen else Color(0xFF2A2A2A))
+                        .clickable { onChange(edit.copy(loopCount = n)) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+                Spacer(Modifier.width(6.dp))
             }
         }
     }
@@ -962,15 +1154,8 @@ private fun LegendRow(dot: Color, label: String, first: String, second: String) 
  * A song's level at [t] of the window: full until its line starts, its own bend along it, silent
  * once it ends — the same numbers [app.myspoti.automix.MixCurve.shape] writes into the plan.
  */
-private fun levelAt(t: Float, line: app.myspoti.automix.MixCurve.Line, outgoing: Boolean): Float {
-    val from = line.start
-    val to = line.end
-    if (t <= from) return if (outgoing) 1f else 0f
-    if (t >= to) return if (outgoing) 0f else 1f
-    val k = 2.0.pow((line.shape.coerceIn(0f, 1f) * 2.0 - 1.0) * 2.0)
-    val a = PI / 2 * ((t - from) / (to - from)).toDouble().pow(k)
-    return (if (outgoing) cos(a) else sin(a)).toFloat().coerceIn(0f, 1f)
-}
+private fun levelAt(t: Float, line: app.myspoti.automix.MixCurve.Line, outgoing: Boolean): Float =
+    app.myspoti.automix.MixCurve.level(t.toDouble(), line, outgoing).toFloat().coerceIn(0f, 1f)
 
 /**
  * The shape a line takes when its middle grip is dragged to [level] at [u] of its span — the

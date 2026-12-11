@@ -27,6 +27,17 @@ class SegueDeck(
     private val rise = curve(Target.RISE_HZ)
     private val bassBand = curve(Target.BASS_BAND)
     private val vocals = curve(Target.VOCAL_SPLIT)
+    /**
+     * The voices' cut is a band cut, not a kill of the middle: bells spread across the band a voice
+     * lives in ([VOICE_BANDS]) take that band down, and nothing below it — a kick, the sub — or above
+     * it — a cymbal's air — goes with it, which a broadband centre cut took all at once.
+     *
+     * A split of the middle into bands was tried and dropped: sum the bands back and the filters'
+     * phases fight, so a 9 kHz cymbal came out 2 dB louder than it went in. Bells do not sum, so the
+     * only thing they touch is what is near them. At a depth of 0 each bell is the identity, so a
+     * lane at 0 leaves the sample untouched.
+     */
+    private val voiceShape = Array(VOICE_BANDS.size) { Shape() }
     private val room = curve(Target.SEND_ROOM); private val echo = curve(Target.SEND_ECHO)
     private val usesSends = room != null || echo != null
     private val otherSends = plan.lanes.any { it.side != side && (it.target == Target.SEND_ROOM || it.target == Target.SEND_ECHO) }
@@ -96,6 +107,9 @@ class SegueDeck(
             val active = loops.last { it.atUs <= posUs }
             val off = Math.round((posUs - active.atUs) * sampleRate / 1e6)
             val length = frames(active.units.toLong())
+            // A loop the listener counted out plays its passes and lets the song go on from where it
+            // stands; one without a count is the planner's, and runs to the end of the window.
+            if (active.count > 0 && off >= length.toLong() * active.count) continue
             val k = (from + i) * channels
             if (active === first && off < length) {
                 for (c in 0 until channels) loopSlice[off.toInt() * channels + c] = x[k + c]
@@ -201,6 +215,14 @@ class SegueDeck(
         val bassGain0 = if (lastBassGain.isNaN()) bassGain1 else lastBassGain
         val wantIso = if (bassBand != null && (bassGain1 < 0.999 || bassGain0 < 0.999)) 1.0 else 0.0
         val voice0 = vocals?.value(u0) ?: 0.0; val voice1 = vocals?.value(u1) ?: 0.0
+        // The bells follow the lane once a block; the lane itself moves in seconds, so that is smooth.
+        if (channels >= 2 && vocals != null) {
+            val cut = voice1.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
+            for (b in VOICE_BANDS.indices) {
+                val band = VOICE_BANDS[b]
+                voiceShape[b].bell(band[0], band[2] * cut, band[1], sampleRate)
+            }
+        }
         val roomSend0 = room?.value(u0) ?: 0.0; val roomSend1 = room?.value(u1) ?: 0.0
         val echoSend0 = echo?.value(u0) ?: 0.0; val echoSend1 = echo?.value(u1) ?: 0.0
         for (i in 0 until n) {
@@ -208,18 +230,20 @@ class SegueDeck(
             val gain = g0 + (g1 - g0) * p
             val mix = filterMix + (wantFilter - filterMix) * p
             val riseNow = riseMix + (wantRise - riseMix) * p
-            // The voices' line: the middle of the image scaled down, the sides left as they were.
-            if (voice1 > 0.0 || voice0 > 0.0) {
-                val v = (voice0 + (voice1 - voice0) * p).coerceIn(0.0, 1.0)
-                if (v > 0.0001 && channels >= 2) {
-                    val base = (from + i) * channels
-                    val l = x[base].toDouble()
-                    val r = x[base + 1].toDouble()
-                    val mid = (l + r) * 0.5 * (1.0 - v)
-                    val side = (l - r) * 0.5
-                    x[base] = (mid + side).toFloat()
-                    x[base + 1] = (mid - side).toFloat()
-                }
+            // The voices' line: the band a voice lives in, through the middle of the image, taken
+            // down; the sides, the bass below the band and the air above it are left as they were.
+            var v = (voice0 + (voice1 - voice0) * p).coerceIn(0.0, 1.0)
+            v = v * v * (3 - 2 * v)
+            val base = (from + i) * channels
+            if (channels >= 2 && vocals != null && v > 0.0001) {
+                val l = x[base].toDouble()
+                val r = x[base + 1].toDouble()
+                val side = (l - r) * 0.5
+                // The bells run whether or not the lane is up, so their state is settled when it starts.
+                var centre = (l + r) * 0.5
+                for (b in voiceShape.indices) centre = voiceShape[b].run(centre)
+                x[base] = (centre + side).toFloat()
+                x[base + 1] = (centre - side).toFloat()
             }
             holdMix = if (hold) min(1.0, holdMix + holdStep) else max(0.0, holdMix - holdStep)
             isoMix = if (wantIso > isoMix) min(wantIso, isoMix + isoStep) else max(wantIso, isoMix - isoStep)
@@ -344,6 +368,20 @@ class SegueDeck(
     companion object {
         /** How long a loop's seam is closed, so its two ends do not click. */
         private const val LOOP_EDGE_US = 3_000L
+
+        /**
+         * Where a voice lives, station by station: Hz, Q, and the dB taken at full depth. The top one
+         * is the shallowest, so a cymbal's air above the band loses about a decibel instead of all of
+         * it, and the lowest is narrow enough to leave the kick's body under 200 Hz alone.
+         */
+        private val VOICE_BANDS = arrayOf(
+            doubleArrayOf(300.0, 1.8, -14.0),
+            doubleArrayOf(600.0, 1.8, -14.0),
+            doubleArrayOf(1_100.0, 1.8, -14.0),
+            doubleArrayOf(1_800.0, 1.8, -14.0),
+            doubleArrayOf(2_800.0, 1.8, -14.0),
+            doubleArrayOf(3_600.0, 2.2, -8.0),
+        )
 
         /** What this engine can execute. Anything else is refused and the transition is left to normal playback. */
         fun playable(p: SeguePlan): Boolean = p.span.clock == Clock.ELAPSED && p.gestures.all { it.kind == GestureKind.LOOP } && SegueValidator.structural(p).isEmpty()

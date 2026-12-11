@@ -1,6 +1,7 @@
 package com.music.spotui.data.local
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
@@ -34,6 +35,14 @@ data class MixEdit(
     /** Where the incoming song's part begins and ends, as shares of its length. */
     val bIn: Float = 0f,
     val bOut: Float = 1f,
+    /**
+     * The listener's own repeat: on, the stretch of the window it holds (two points, [loopFrom] and
+     * [loopTo], as shares of it) and how many passes it makes before the songs carry on.
+     */
+    val loopOn: Boolean = false,
+    val loopFrom: Float = 0.25f,
+    val loopTo: Float = 0.5f,
+    val loopCount: Int = 2,
     val savedAtMs: Long = 0L,
 ) {
     /** Whether the listener moved either song's start or end off the whole song. */
@@ -42,7 +51,7 @@ data class MixEdit(
     /** Nothing of the listener's own: the entry is dropped and the planner decides alone. */
     val isDefault: Boolean
         get() = preset == Preset.AUTO && musicA == NEUTRAL_MUSIC && musicB == NEUTRAL_MUSIC &&
-            vocalA == NEUTRAL_VOICES && vocalB == NEUTRAL_VOICES && bars == 8 && !windowSet
+            vocalA == NEUTRAL_VOICES && vocalB == NEUTRAL_VOICES && bars == 8 && !windowSet && !loopOn
 
     /**
      * The presets of the editor, as the official transition page lists them. [AUTO] is no setting
@@ -62,9 +71,10 @@ data class MixEdit(
         }
     }
 
-    /** The lengths the editor offers, in bars. */
+    /** The repeats the editor offers, in passes of the stretch the listener picked. */
     companion object {
         val BARS = listOf(2, 4, 8, 16)
+        val LOOPS = listOf(2, 3, 4, 6, 8)
         /** A line across the whole window: no setting of the listener's own. */
         val NEUTRAL_MUSIC = app.myspoti.automix.MixCurve.Line()
         val NEUTRAL_VOICES = app.myspoti.automix.MixCurve.Line(shape = 0f)
@@ -142,6 +152,10 @@ object MixEdits {
                     aOut = e.optDouble("aOut", 1.0).toFloat().coerceIn(0f, 1f),
                     bIn = e.optDouble("bIn", 0.0).toFloat().coerceIn(0f, 1f),
                     bOut = e.optDouble("bOut", 1.0).toFloat().coerceIn(0f, 1f),
+                    loopOn = e.optBoolean("loopOn", false),
+                    loopFrom = e.optDouble("loopFrom", 0.25).toFloat().coerceIn(0f, 0.94f),
+                    loopTo = e.optDouble("loopTo", 0.5).toFloat().coerceIn(0.06f, 1f),
+                    loopCount = e.optInt("loopCount", 2).coerceIn(0, 16),
                     savedAtMs = e.optLong("at"),
                 )
             }
@@ -183,6 +197,15 @@ object MixEdits {
     /** One line as it is kept: its span and its shape. */
     private fun lineJson(l: app.myspoti.automix.MixCurve.Line) = JSONObject()
         .put("from", l.from.toDouble()).put("to", l.to.toDouble()).put("shape", l.shape.toDouble())
+        // The points the listener put on the line itself, in order.
+        .put(
+            "points",
+            JSONArray().apply {
+                l.points.forEach { p ->
+                    put(JSONObject().put("x", p.x.toDouble()).put("y", p.y.toDouble()))
+                }
+            },
+        )
 
     /** A line read back, or the single number an older entry kept under [legacy] (or [older]). */
     private fun line(
@@ -193,10 +216,21 @@ object MixEdits {
         fallback: app.myspoti.automix.MixCurve.Line,
     ): app.myspoti.automix.MixCurve.Line {
         o.optJSONObject(key)?.let { j ->
+            val points = j.optJSONArray("points")?.let { arr ->
+                (0 until arr.length()).mapNotNull { i ->
+                    arr.optJSONObject(i)?.let { p ->
+                        app.myspoti.automix.MixCurve.Point(
+                            x = p.optDouble("x", 0.0).toFloat().coerceIn(0f, 1f),
+                            y = p.optDouble("y", 0.5).toFloat().coerceIn(0f, 1f),
+                        )
+                    }
+                }
+            }.orEmpty()
             return app.myspoti.automix.MixCurve.Line(
                 from = j.optDouble("from", 0.0).toFloat().coerceIn(0f, 1f),
                 to = j.optDouble("to", 1.0).toFloat().coerceIn(0f, 1f),
                 shape = j.optDouble("shape", fallback.shape.toDouble()).toFloat().coerceIn(0f, 1f),
+                points = points,
             )
         }
         val n = if (o.has(legacy)) o.optDouble(legacy).takeIf { !it.isNaN() }
@@ -214,6 +248,8 @@ object MixEdits {
                     .put("vocalA", lineJson(e.vocalA)).put("vocalB", lineJson(e.vocalB))
                     .put("aIn", e.aIn.toDouble()).put("aOut", e.aOut.toDouble())
                     .put("bIn", e.bIn.toDouble()).put("bOut", e.bOut.toDouble())
+                    .put("loopOn", e.loopOn).put("loopFrom", e.loopFrom.toDouble())
+                    .put("loopTo", e.loopTo.toDouble()).put("loopCount", e.loopCount)
                     .put("at", e.savedAtMs))
             }
             f.writeText(o.toString())
