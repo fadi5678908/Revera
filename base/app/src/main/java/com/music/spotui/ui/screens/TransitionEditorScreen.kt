@@ -1332,12 +1332,6 @@ private fun BoxWithConstraintsCompat(modifier: Modifier, content: @Composable an
     androidx.compose.foundation.layout.BoxWithConstraints(modifier, content = content)
 }
 
-/**
- * What the two points will do, in words — the plan the page will ask for, and why the player may
- * not mix this pair at all (the app only mixes audio it has: a stream still on Spotify, a phone
- * saving data on a mobile network, a song its analyser has not reached…).
- */
-@Composable
 /** Which of the two ways this pair will be heard, as the engine itself answers it. */
 private data class EngineNote(
     val kind: Kind,
@@ -1356,9 +1350,17 @@ private data class EngineNote(
  */
 @Composable
 private fun EngineLine(note: EngineNote?) {
-    if (note != null && note.kind == EngineNote.Kind.WAIT) return
-    val text = when (note?.kind) {
-        null -> stringResource(R.string.transition_engine_waiting)
+    if (note == null) {
+        Text(
+            stringResource(R.string.transition_engine_waiting),
+            color = Color(0xFF8A8A8A),
+            fontSize = 10.sp,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 1.dp),
+        )
+        return
+    }
+    if (note.kind == EngineNote.Kind.WAIT) return
+    val text = when (note.kind) {
         EngineNote.Kind.WAIT -> return
         EngineNote.Kind.OFF -> stringResource(R.string.transition_engine_off)
         EngineNote.Kind.DECK -> stringResource(R.string.transition_engine_deck, note.sec, note.loops, note.cuts)
@@ -1367,7 +1369,7 @@ private fun EngineLine(note: EngineNote?) {
     }
     Text(
         text,
-        color = when (note?.kind) {
+        color = when (note.kind) {
             EngineNote.Kind.DECK -> Color(0xFF9BD39B)
             EngineNote.Kind.INVALID, EngineNote.Kind.OFF -> Color(0xFFF0C24A)
             else -> Color(0xFF8A8A8A)
@@ -1377,6 +1379,12 @@ private fun EngineLine(note: EngineNote?) {
     )
 }
 
+/**
+ * What the two points will do, in words — the plan the page will ask for, and why the player may
+ * not mix this pair at all (the app only mixes audio it has: a stream still on Spotify, a phone
+ * saving data on a mobile network, a song its analyser has not reached…).
+ */
+@Composable
 private fun MixStatusLine(edit: MixEdit, bpmA: Int?, a: SongsModel, b: SongsModel?) {
     val why = com.music.spotui.automix.AutoMix.whyNot()
     val bars = edit.bars
