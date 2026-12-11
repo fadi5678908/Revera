@@ -230,7 +230,7 @@ object AutoMix {
         }
         fun ask(preferSound: app.myspoti.automix.segue.StyleSound?, windowBars: Int?): app.myspoti.automix.segue.SegueDecision {
             // The editor's window, in seconds of the outgoing song (4 beats a bar).
-            val lengthSec = windowBars?.let { it * (if (a.bpm in 40.0..220.0) 240.0 / a.bpm else 2.0) }
+            val lengthSec = windowBars?.let { app.myspoti.automix.MixWindow.windowSec(it, a.bpm) }
             val bounds = if (lengthSec != null) DurationBounds(lengthSec * 0.85, lengthSec * 1.25) else configuredDurationBounds()
             return app.myspoti.automix.segue.SeguePolicy.decide(app.myspoti.automix.segue.SegueRequest(a, b, (earliestExit * 1e6).toLong(),
                 listenerRate = (listener * app.myspoti.automix.segue.SegueFormat.RATE_NOMINAL).toLong(),
@@ -260,8 +260,12 @@ object AutoMix {
                     it.vocalB != com.music.spotui.data.local.MixEdit.NEUTRAL_VOICES
                 )
         }
+        // The drawing is read against the page's own window (its bars at this song's tempo), not
+        // against whatever length the planner happened to pick: 86% is 86% of what is heard.
+        val pageSec = editBars?.let { app.myspoti.automix.MixWindow.windowSec(it, a.bpm) }
         val shaped = if (custom != null) app.myspoti.automix.MixCurve.shape(
             plan, custom.musicA, custom.musicB, custom.vocalA, custom.vocalB,
+            bars = editBars, lengthSec = pageSec,
         ) else plan
         val out = if (shaped === plan) d else app.myspoti.automix.segue.SegueDecision(d.level, shaped, d.attempts,
             d.score, d.swapShare, d.restoreSec, d.shape, d.style)

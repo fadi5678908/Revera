@@ -7,6 +7,7 @@ import app.myspoti.automix.segue.SegueFormat
 import app.myspoti.automix.segue.SeguePlan
 import app.myspoti.automix.segue.SegueUnit
 import app.myspoti.automix.segue.Target
+import app.myspoti.automix.segue.UnitKind
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.log10
@@ -86,8 +87,21 @@ object MixCurve {
      * down as far as their shape says) over their own span of the window.
      *
      * A song's line touches that song's lanes only, and every lane is flat outside its line.
+     *
+     * This is the whole of a Custom transition: the planner's own lanes (the shelves, the bass swap,
+     * the sweeps), its gestures and its length give way to the drawing. [bars] and [lengthSec] are
+     * the page's window — the drawing's shares are read against exactly that window, so 86% of it is
+     * 86% of what is heard.
      */
-    fun shape(plan: SeguePlan, musicA: Line, musicB: Line, vocalA: Line, vocalB: Line): SeguePlan {
+    fun shape(
+        plan: SeguePlan,
+        musicA: Line,
+        musicB: Line,
+        vocalA: Line,
+        vocalB: Line,
+        bars: Int? = null,
+        lengthSec: Double? = null,
+    ): SeguePlan {
         val levels = listOf(
             lane(LaneSide.OUTGOING, musicA) { u -> cos(PI / 2 * u.pow(exponent(musicA.shape))) },
             lane(LaneSide.INCOMING, musicB) { u -> sin(PI / 2 * u.pow(exponent(musicB.shape))) },
@@ -96,15 +110,17 @@ object MixCurve {
             if (!vocalA.neutral || vocalA.shape > 0.005f) add(vocalLane(LaneSide.OUTGOING, vocalA))
             if (!vocalB.neutral || vocalB.shape > 0.005f) add(vocalLane(LaneSide.INCOMING, vocalB))
         }.filter { it.knots.any { k -> (k.valueMilli ?: 0L) != 0L } }
-        val shaped = voices.map { it.side }.toSet()
-        // The planner's own lanes play as they were, save what the listener drew on top of them.
-        return plan.copy(
-            lanes = levels + voices + plan.lanes.filter {
-                it.target != Target.LEVEL &&
-                    !(it.target == Target.VOCAL_SPLIT && it.side in shaped) &&
-                    !(it.target == Target.BAND_CORE && it.side in shaped)
-            },
-        )
+        // Nothing of the planner's is left to move the sound they did not draw: its lanes would be a
+        // second hand on the same fader (a bass kill, a filter sweep) and its gestures an ornament.
+        val window = lengthSec?.takeIf { it > 0.0 }?.let { sec ->
+            val units = bars?.takeIf { it > 0 }
+            plan.span.copy(
+                lengthUs = Math.round(sec * 1e6),
+                musicalUnits = units ?: plan.span.musicalUnits,
+                unitKind = if (units != null) UnitKind.BAR else plan.span.unitKind,
+            )
+        } ?: plan.span
+        return plan.copy(lanes = levels + voices, span = window, gestures = emptyList())
     }
 
     /** The exponent of the position a gain is read at: 0.25 … 4, the middle being the equal-power blend. */

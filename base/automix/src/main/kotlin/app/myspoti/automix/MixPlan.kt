@@ -52,6 +52,16 @@ class MixPlan(
         FADE,
     }
 
+    /** The same mix with the listener's lines attached (a plan the player's faders will play). */
+    fun withLines(l: MixCurve.Lines?): MixPlan =
+        if (l == null || l === lines) this
+        else MixPlan(style, exitA, entryB, length, speedB, beats, swapAt, beatShare, matchB, restoreSec, note, matchA, filtered, segue, l)
+
+    /** The same mix without its deck: what the player's own faders then play. */
+    fun withoutDeck(): MixPlan =
+        if (segue == null) this
+        else MixPlan(MixPlan.Style.FADE, exitA, entryB, length, 1.0, 0, swapAt, beatShare, matchB, restoreSec, note, matchA, filtered, null, lines)
+
     fun volumeFallback(): MixPlan? = if (segue == null || synced || ramped || speedB != 1.0) null else
         MixPlan(style, exitA, entryB, length, speedB, beats, swapAt, beatShare, matchB, restoreSec, note, matchA, filtered, lines = lines)
 

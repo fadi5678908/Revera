@@ -179,7 +179,9 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
     val keyB = analysisB?.key?.takeIf { it >= 0 }?.let { app.myspoti.automix.MixPlanner.camelot(it) }
 
     // The window the two songs share, as AutoMix reads the page's bars and the first song's tempo.
-    val windowSec = (edit.bars * (if (bpmA != null) 240.0 / bpmA else 2.0)).coerceIn(1.0, 120.0)
+    // The same window the engine reads (MixWindow.windowSec): the drawing's shares and the sound
+    // are one number, not two that nearly agree.
+    val windowSec = app.myspoti.automix.MixWindow.windowSec(edit.bars, bpmA?.toDouble())
     // A few seconds of the first song first, so the player can prepare the second one for the mix.
     val previewLead = 6.0
 
@@ -1061,8 +1063,7 @@ private fun MixStatusLine(edit: MixEdit, bpmA: Int?, a: SongsModel, b: SongsMode
     val why = com.music.spotui.automix.AutoMix.whyNot()
     val bars = edit.bars
     // Four beats a bar, as AutoMix asks the planner for the window.
-    val barSec = if (bpmA != null) 240.0 / bpmA else 2.0
-    val lengthSec = bars * barSec
+    val lengthSec = app.myspoti.automix.MixWindow.windowSec(bars, bpmA?.toDouble())
     val durA = a.durationMs / 1000.0
     val durB = (b?.durationMs ?: 0) / 1000.0
     val endA = (durA * edit.aOut)

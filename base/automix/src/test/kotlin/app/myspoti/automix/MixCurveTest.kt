@@ -35,10 +35,12 @@ class MixCurveTest {
         MixCurve.reshape(plan(), shape).lanes.first { it.side == side && it.target == Target.LEVEL }
 
     @Test
-    fun `the crossfader replaces the levels and keeps the plan's other lanes`() {
+    fun `the crossfader replaces the levels, and the plan's own lanes with them`() {
+        // Custom is the drawing and nothing else: a shelf of the planner's would move the sound the
+        // listener did not draw (see MixCurve.shape).
         val shaped = MixCurve.reshape(plan(), 0.5f)
         assertEquals(2, shaped.lanes.count { it.target == Target.LEVEL })
-        assertEquals(1, shaped.lanes.count { it.target == Target.SHELF_BOTTOM })
+        assertEquals(0, shaped.lanes.count { it.target == Target.SHELF_BOTTOM })
         val out = lane(0.5f, LaneSide.OUTGOING)
         val inn = lane(0.5f, LaneSide.INCOMING)
         // Full on one end of the window, silent at the other.

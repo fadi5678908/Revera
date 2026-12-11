@@ -873,7 +873,7 @@ object LocalPlayer {
         // Where the outgoing song really ends: the listener's own end point when they set one (the
         // transition editor), else the song's. A cut song is planned for from the song's start, not
         // from the end it will never reach.
-        val editA = editFor(a)?.takeIf { it.windowSet }
+        val editA = editFor(a)
         val songEndMs = editA?.let { e -> (dur * e.aOut.coerceIn(0f, 1f)).toLong() }.let { cut ->
             if (cut != null && cut > 0 && cut < dur) cut else dur
         }
@@ -886,7 +886,10 @@ object LocalPlayer {
             ?: Double.POSITIVE_INFINITY
         val maxLength = minOf(bounds.maxSeconds, settings.maxSec, bAvailable)
         if (bounds.minSeconds > maxLength) { planned = null; return null }
-        val wantedLength = (if (settings.style == app.myspoti.automix.MixPlan.Style.FADE) settings.smoothSec else 6.0)
+        // A Custom page draws over its own window: the fade lasts exactly that, so its shares read right.
+        val pageSec = editA?.takeIf { it.preset == com.music.spotui.data.local.MixEdit.Preset.CUSTOM }
+            ?.let { app.myspoti.automix.MixWindow.windowSec(it.bars, com.music.spotui.automix.AutoMix.analysis(a.uri)?.bpm) }
+        val wantedLength = (pageSec ?: (if (settings.style == app.myspoti.automix.MixPlan.Style.FADE) settings.smoothSec else 6.0))
             .coerceIn(bounds.minSeconds, maxLength)
         val exit = maxOf(dur / 1000.0 - wantedLength, (p.currentPosition + MixPreparation.MIN_LEAD_MS + 300) / 1000.0)
         val length = minOf(wantedLength, dur / 1000.0 - exit, bAvailable)
@@ -897,15 +900,18 @@ object LocalPlayer {
         // moved them: a fade that would already have begun keeps the plan's own times.
         val durB = (b.durationMs.takeIf { it > 0 } ?: rb?.let { (it.contentEnd * 1000).toLong() } ?: 0L) / 1000.0
         val late = (p.currentPosition + MixPreparation.MIN_LEAD_MS + 300) / 1000.0
-        val plan = editA?.let { e ->
+        val drawn = editA?.takeIf { it.preset == com.music.spotui.data.local.MixEdit.Preset.CUSTOM }?.let { linesOf(it) }
+        val moved = editA?.takeIf { it.windowSet }?.let { e ->
             app.myspoti.automix.MixWindow.apply(
                 fade, e.aIn, e.aOut, e.bIn, e.bOut,
                 durationA = dur / 1000.0, durationB = durB, minExit = late, entryFloor = bEntry,
-                lines = linesOf(e),
+                lines = drawn, maxLength = pageSec ?: Double.MAX_VALUE,
             )
         } ?: fade
+        val plan = if (moved === fade && drawn != null) fade.withLines(drawn) else moved
         // A cut too short (or too close) for even that fade: the window's own fade over what is left.
-        val windowed: app.myspoti.automix.MixPlan = if (plan === fade) windowFade(editA, dur / 1000.0, durB, bEntry, late) ?: fade else plan
+        val windowed: app.myspoti.automix.MixPlan =
+            if (plan === fade) windowFade(editA, dur / 1000.0, durB, bEntry, late, pageSec ?: Double.MAX_VALUE) ?: fade else plan
         planned = Planned(cur, nextId, windowed)
         whyNot(refused ?: if (com.music.spotui.automix.AutoMix.frugal()) com.music.spotui.automix.AutoMix.Reason.Frugal else com.music.spotui.automix.AutoMix.Reason.NotAnalyzed)
         com.music.spotui.automix.AutoMix.journal("provisional plan ${a.title} → ${b.title}: $windowed")
@@ -922,12 +928,16 @@ object LocalPlayer {
         durationB: Double,
         entryFloor: Double,
         minExit: Double = 0.0,
+        maxLength: Double = Double.MAX_VALUE,
     ): app.myspoti.automix.MixPlan? {
-        if (edit == null || !edit.windowSet) return null
+        if (edit == null) return null
+        val custom = edit.preset == com.music.spotui.data.local.MixEdit.Preset.CUSTOM
+        // Nothing of the listener's in it: the planner's own plan stands.
+        if (!edit.windowSet && !custom) return null
         val f = app.myspoti.automix.MixWindow.fade(
             edit.aIn, edit.aOut, edit.bIn, edit.bOut,
             durationA = durationA, durationB = durationB, entryFloor = entryFloor, minExit = minExit,
-            lines = linesOf(edit),
+            maxLength = maxLength, lines = if (custom) linesOf(edit) else null,
         )
         if (f != null) com.music.spotui.automix.AutoMix.journal("the listener's window, played as the player's own fade: $f")
         return f
@@ -1012,22 +1022,28 @@ object LocalPlayer {
         edit: com.music.spotui.data.local.MixEdit?,
     ): app.myspoti.automix.MixPlan? {
         val plan = if (!com.music.spotui.automix.AutoMix.segueActive) {
-            com.music.spotui.automix.AutoMix.planAfter(ra, rb, earliest) ?: return windowFade(edit, ra.duration, rb.duration, rb.contentStart)
+            com.music.spotui.automix.AutoMix.planAfter(ra, rb, earliest)
+                ?: return windowFade(edit, ra.duration, rb.duration, rb.contentStart, maxLength = pageSecOf(edit, ra))
         } else {
-            val work = segueWork ?: return windowFade(edit, ra.duration, rb.duration, rb.contentStart)
+            val work = segueWork ?: return windowFade(edit, ra.duration, rb.duration, rb.contentStart, maxLength = pageSecOf(edit, ra))
             segueWork = null
             com.music.spotui.automix.AutoMix.journal(work.note)
-            work.plan ?: return windowFade(edit, ra.duration, rb.duration, rb.contentStart)
+            work.plan ?: return windowFade(edit, ra.duration, rb.duration, rb.contentStart, maxLength = pageSecOf(edit, ra))
         }
         // The listener's own start and end of the two songs (the transition editor), when they moved
         // them: the mix ends where the outgoing song's part does and the incoming one starts where
         // its part does — the deck's own window moving with them.
-        if (edit == null || !edit.windowSet) return plan
-        val windowed = app.myspoti.automix.MixWindow.apply(
+        if (edit == null) return plan
+        val custom = edit.preset == com.music.spotui.data.local.MixEdit.Preset.CUSTOM
+        val drawn = if (custom) linesOf(edit) else null
+        if (!edit.windowSet) return if (drawn != null) plan.withLines(drawn) else plan
+        val pageSec = app.myspoti.automix.MixWindow.windowSec(edit.bars, ra.bpm)
+        val applied = app.myspoti.automix.MixWindow.apply(
             plan, edit.aIn, edit.aOut, edit.bIn, edit.bOut,
             durationA = ra.duration, durationB = rb.duration, entryFloor = rb.contentStart,
-            lines = linesOf(edit),
+            lines = drawn, maxLength = pageSec,
         )
+        val windowed = if (applied === plan && drawn != null) plan.withLines(drawn) else applied
         if (windowed !== plan) {
             com.music.spotui.automix.AutoMix.journal("window A ${edit.aIn}-${edit.aOut} B ${edit.bIn}-${edit.bOut}: exit ${windowed.exitA} entry ${windowed.entryB}")
             return windowed
@@ -1035,8 +1051,12 @@ object LocalPlayer {
         // Nothing to move (the plan already ends at the cut), or a window too short to hold it: in
         // the second case their cut still ends the song, as the player's own fade.
         return if (endsAtWindow(plan, edit, ra, rb)) plan
-        else windowFade(edit, ra.duration, rb.duration, rb.contentStart) ?: plan
+        else windowFade(edit, ra.duration, rb.duration, rb.contentStart, maxLength = pageSec) ?: plan
     }
+
+    /** The page's own window in seconds (its bars at the outgoing song's tempo), or the plan's when unset. */
+    private fun pageSecOf(edit: com.music.spotui.data.local.MixEdit?, ra: app.myspoti.automix.TrackAnalysis?): Double =
+        edit?.let { app.myspoti.automix.MixWindow.windowSec(it.bars, ra?.bpm) } ?: Double.MAX_VALUE
 
     /** Whether [plan] already ends where [edit] cuts the outgoing song and enters where it starts the next. */
     private fun endsAtWindow(

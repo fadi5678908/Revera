@@ -47,10 +47,11 @@ class VocalLineTest {
     }
 
     @Test
-    fun `no line of the voices leaves the planner's own alone`() {
+    fun `no line of the voices leaves the voices untouched`() {
+        // The planner's own voice lane goes with the rest of its lanes: nothing moves the voices.
         val out = shaped()
-        assertEquals(-3_000L, lane(out, LaneSide.INCOMING, Target.BAND_CORE).knots.first().valueMilli)
         assertTrue(out.lanes.none { it.target == Target.VOCAL_SPLIT })
+        assertTrue(out.lanes.none { it.target == Target.BAND_CORE })
     }
 
     @Test
@@ -63,8 +64,8 @@ class VocalLineTest {
             (at(out, LaneSide.OUTGOING, Target.VOCAL_SPLIT, 0.5f) ?: 0L).toDouble(),
             1.0,
         )
-        // The other song's voices still wear the planner's own lane, untouched.
-        assertEquals(-3_000L, lane(out, LaneSide.INCOMING, Target.BAND_CORE).knots.first().valueMilli)
+        // The other song's voices are not cut: only the line that was drawn acts.
+        assertTrue(out.lanes.none { it.side == LaneSide.INCOMING && it.target == Target.VOCAL_SPLIT })
     }
 
     @Test
@@ -124,8 +125,11 @@ class VocalLineTest {
     }
 
     @Test
-    fun `the plan's other lanes are kept`() {
+    fun `the plan's own lanes give way to the drawing`() {
+        // Custom is exactly what was drawn: the planner's shelves and filters would be a second hand
+        // on the same fader, and the point of the page is that nothing else moves the sound.
         val out = shaped(vocalA = MixCurve.Line(shape = 1f), vocalB = MixCurve.Line(shape = 1f))
-        assertEquals(1, out.lanes.count { it.target == Target.SHELF_BOTTOM })
+        assertEquals(0, out.lanes.count { it.target == Target.SHELF_BOTTOM })
+        assertTrue(out.lanes.all { it.target == Target.LEVEL || it.target == Target.VOCAL_SPLIT })
     }
 }

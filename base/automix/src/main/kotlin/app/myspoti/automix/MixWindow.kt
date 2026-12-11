@@ -26,6 +26,13 @@ object MixWindow {
     /** The shortest window a transition can play in, in seconds (the player itself asks for as much). */
     const val MIN_LENGTH = 0.35
 
+    /**
+     * The window the page draws over, in seconds: its bars at the outgoing song's tempo (four beats a
+     * bar, as the editor counts them). The drawing's shares are read against exactly this.
+     */
+    fun windowSec(bars: Int, bpm: Double?): Double =
+        (bars * (if (bpm != null && bpm in 40.0..220.0) 240.0 / bpm else 2.0)).coerceIn(1.0, 120.0)
+
     /** Whether any of the four points is a choice of the listener's (the whole song is none). */
     fun custom(aIn: Float, aOut: Float, bIn: Float, bOut: Float): Boolean =
         aIn > 0.002f || aOut < 0.998f || bIn > 0.002f || bOut < 0.998f
@@ -68,11 +75,12 @@ object MixWindow {
         minExit: Double = 0.0,
         entryFloor: Double = 0.0,
         lines: MixCurve.Lines? = null,
+        maxLength: Double = Double.MAX_VALUE,
     ): MixPlan {
         val w = span(aIn, aOut, bIn, bOut, durationA, durationB) ?: return plan
         val end = if (w.endA < durationA - 0.05) w.endA else plan.exitA + plan.length
         val entry = if (w.startB > 0.05) w.startB.coerceAtLeast(entryFloor) else plan.entryB
-        val length = minOf(plan.length, w.endB - entry, end - w.startA)
+        val length = minOf(plan.length, maxLength, w.endB - entry, end - w.startA)
         if (length < MIN_LENGTH) return plan
         val exit = (end - length).coerceAtLeast(w.startA).coerceAtLeast(0.0)
         if (exit < minExit) return plan
@@ -98,8 +106,9 @@ object MixWindow {
             matchA = plan.matchA,
             filtered = plan.filtered,
             segue = kept,
-            // Played by the faders (no deck, or a deck dropped above): the drawing still shapes it.
-            lines = if (kept == null) lines else null,
+            // Carried whatever plays: the deck reads its own lanes, and the faders (the fallback, or a
+            // dropped deck) read the drawing from here.
+            lines = lines,
         )
     }
 
@@ -122,7 +131,9 @@ object MixWindow {
         minExit: Double = 0.0,
         lines: MixCurve.Lines? = null,
     ): MixPlan? {
-        val w = span(aIn, aOut, bIn, bOut, durationA, durationB) ?: return null
+        // A page with lines but no part still has a window: the whole songs.
+        val w = span(aIn, aOut, bIn, bOut, durationA, durationB)
+            ?: if (lines == null) return null else Span(0.0, durationA, entryFloor, durationB)
         val end = if (w.endA < durationA - 0.05) w.endA else durationA
         val entry = if (w.startB > 0.05) w.startB.coerceAtLeast(entryFloor) else entryFloor.coerceAtLeast(0.0)
         val length = minOf(maxLength, w.endB - entry, end - w.startA)

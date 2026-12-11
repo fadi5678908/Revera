@@ -77,4 +77,63 @@ class MixFaderTest {
         assertTrue(MixCurve.Lines.NONE.neutral)
         assertTrue(MixCurve.Lines(MixCurve.Line(), MixCurve.Line(), MixCurve.Line(0f, 1f, 0f), MixCurve.Line(0f, 1f, 0f)).neutral)
     }
+
+    // ── The page's window, read exactly ──
+
+    private fun deck(lanes: List<app.myspoti.automix.segue.SeguePlan.Lane> = emptyList()) = app.myspoti.automix.segue.SeguePlan(
+        origin = app.myspoti.automix.segue.SeguePlan.Origin("test", "test"),
+        outgoing = app.myspoti.automix.segue.SeguePlan.Side("a", "ga", 100_000_000, app.myspoti.automix.segue.SegueFormat.RATE_NOMINAL),
+        incoming = app.myspoti.automix.segue.SeguePlan.Side("b", "gb", 0, app.myspoti.automix.segue.SegueFormat.RATE_NOMINAL),
+        span = app.myspoti.automix.segue.SeguePlan.Span(8_000_000, 8, app.myspoti.automix.segue.UnitKind.BAR, app.myspoti.automix.segue.Clock.ELAPSED),
+        pulse = app.myspoti.automix.segue.SeguePlan.Pulse(app.myspoti.automix.segue.PulseState.LOCKED, 500_000L, 0L),
+        lanes = lanes,
+        gestures = listOf(app.myspoti.automix.segue.SeguePlan.Gesture(app.myspoti.automix.segue.GestureKind.LOOP, 101_000_000L, 200_000)),
+    )
+
+    @Test
+    fun `the drawn window replaces the planner's length`() {
+        // The page says 2 bars at 120 BPM: 4 s, whatever the planner asked for.
+        val shaped = MixCurve.shape(deck(), MixCurve.Line(), MixCurve.Line(), MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f),
+            bars = 2, lengthSec = MixWindow.windowSec(2, 120.0))
+        assertEquals(4.0, shaped.span.lengthUs / 1e6, 1e-6)
+        assertEquals(2, shaped.span.musicalUnits)
+        assertEquals(app.myspoti.automix.segue.UnitKind.BAR, shaped.span.unitKind)
+    }
+
+    @Test
+    fun `nothing of the planner's is left in a drawn window`() {
+        // A bass kill and a sweep of the planner's: not part of what the listener drew.
+        val lane = app.myspoti.automix.segue.SeguePlan.Lane(
+            app.myspoti.automix.segue.LaneSide.OUTGOING,
+            app.myspoti.automix.segue.Target.BASS_BAND,
+            app.myspoti.automix.segue.SegueUnit.DB,
+            listOf(
+                app.myspoti.automix.segue.SeguePlan.Knot(0, 0L, app.myspoti.automix.segue.KnotForm.Step),
+                app.myspoti.automix.segue.SeguePlan.Knot(app.myspoti.automix.segue.SegueFormat.T_MAX, -60000L, app.myspoti.automix.segue.KnotForm.Ramp),
+            ),
+        )
+        val shaped = MixCurve.shape(deck(listOf(lane)), MixCurve.Line(), MixCurve.Line(), MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f))
+        assertEquals(2, shaped.lanes.size)
+        assertTrue(shaped.lanes.all { it.target == app.myspoti.automix.segue.Target.LEVEL })
+        assertTrue(shaped.gestures.isEmpty())
+    }
+
+    @Test
+    fun `the window's length is the page's, not the plan's`() {
+        val p = fade(null, length = 10.0)
+        val w = MixWindow.apply(p, 0f, 0.4f, 0f, 1f, durationA = 300.0, durationB = 200.0, maxLength = 4.0)
+        assertEquals(4.0, w.length, 1e-6)
+        assertEquals(120.0, w.endA, 1e-2)
+        assertEquals(116.0, w.exitA, 1e-2)
+    }
+
+    @Test
+    fun `a page with lines and no cut still shapes its fade`() {
+        val lines = MixCurve.Lines(line(0f, 0.5f), line(0.6f, 1f), MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f))
+        val f = MixWindow.fade(0f, 1f, 0f, 1f, durationA = 300.0, durationB = 200.0, maxLength = 4.0, lines = lines)!!
+        assertEquals(4.0, f.length, 1e-6)
+        assertEquals(300.0, f.endA, 1e-2)
+        assertEquals(0.0, f.levels(0.6).gainA, 1e-6)
+        assertTrue(f.levels(0.8).gainB > 0.5)
+    }
 }
