@@ -85,9 +85,30 @@ class SegueDeck(
 
     private val timeMap = s.ramp?.let { SegueTimeMap(s, plan.span.lengthUs) }
 
-    /** The outgoing song's loops, in order of place, and the first slice's audio. */
-    private val loops = if (side == LaneSide.OUTGOING) plan.gestures.filter { it.kind == GestureKind.LOOP }.sortedBy { it.atUs } else emptyList()
-    private val loopSlice = FloatArray(if (loops.isEmpty()) 0 else frames(loops.maxOf { it.units.toLong() }) * channels)
+    /**
+     * The loops this side plays, in order of place, and the first slice's audio.
+     *
+     * A repeat the listener drew is a share of the window ([SeguePlan.Gesture.share]): here it is
+     * read in this side's own timeline, so both songs repeat the same stretch of the transition and
+     * it lands where it was drawn even if the window was moved after it was written. A planner's
+     * loop is a place in the outgoing song and stays on that side.
+     */
+    private val loops = plan.gestures
+        .filter { it.kind == GestureKind.LOOP && (it.share || side == LaneSide.OUTGOING) }
+        .map { g ->
+            if (g.share) {
+                val at = g.atUs / 1_000_000.0 * plan.span.lengthUs * SegueFormat.RATE_NOMINAL / s.ratePpm
+                val len = g.units / 1_000_000.0 * plan.span.lengthUs * SegueFormat.RATE_NOMINAL / s.ratePpm
+                LoopAt(s.anchorUs + Math.round(at), Math.round(len), g.count)
+            } else {
+                LoopAt(g.atUs, g.units.toLong(), g.count)
+            }
+        }
+        .sortedBy { it.atUs }
+    private val loopSlice = FloatArray(if (loops.isEmpty()) 0 else frames(loops.maxOf { it.unitsUs }) * channels)
+
+    /** Where each loop of this side begins in its song: the plan's places, read in this side's timeline. */
+    internal val loopStartsUs: List<Long> get() = loops.map { it.atUs }
     private val loopEdge = max(1, frames(LOOP_EDGE_US))
 
     /** A send's tail outlives the window: both songs are kept under the ceiling until it has rung out. */
@@ -98,6 +119,9 @@ class SegueDeck(
         if (timeMap != null) timeMap.elapsedUs(sourceUs) / plan.span.lengthUs * SegueFormat.T_MAX
         else (sourceUs - s.anchorUs) * SegueFormat.RATE_NOMINAL / s.ratePpm / plan.span.lengthUs * SegueFormat.T_MAX
 
+    /** A loop in this side's timeline: where it starts in the song, how long a pass is, how many passes. */
+    private class LoopAt(val atUs: Long, val unitsUs: Long, val count: Int)
+
     /** The source frames of [from]..[from]+[n], from [atUs] on, replaced by the loop in force: the first pass of a slice is recorded and heard as it is. */
     private fun loop(x: FloatArray, from: Int, n: Int, atUs: Double) {
         val first = loops.first()
@@ -106,7 +130,7 @@ class SegueDeck(
             if (posUs < first.atUs) continue
             val active = loops.last { it.atUs <= posUs }
             val off = Math.round((posUs - active.atUs) * sampleRate / 1e6)
-            val length = frames(active.units.toLong())
+            val length = frames(active.unitsUs)
             // A loop the listener counted out plays its passes and lets the song go on from where it
             // stands; one without a count is the planner's, and runs to the end of the window.
             if (active.count > 0 && off >= length.toLong() * active.count) continue

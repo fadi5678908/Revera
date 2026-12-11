@@ -167,7 +167,9 @@ object MixWindow {
             outgoing = p.outgoing.copy(anchorUs = anchorA),
             incoming = p.incoming.copy(anchorUs = anchorB),
             span = span,
-            gestures = p.gestures.filter { it.atUs in anchorA..endA },
+            // A gesture placed in the window (a listener's repeat) moves with it; the planner's are
+            // places in A, and those the window no longer holds are dropped.
+            gestures = p.gestures.filter { it.share || it.atUs in anchorA..endA },
         )
         if (SegueValidator.structural(moved).isNotEmpty()) return null
         // A window that runs past either song's end would ask the deck for audio that is not there.

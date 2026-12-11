@@ -148,6 +148,7 @@ object SegueCodec {
                 // Only a bounded repeat writes a count: a planner's own loop is endless, and leaves
                 // the plan's bytes (and so its fingerprint) exactly as they were.
                 if (g.count > 0) put("count", g.count)
+                if (g.share) put("share", true)
             }
         })
         p.echoUs?.let { put("echoUs", it) }
@@ -185,6 +186,7 @@ object SegueCodec {
                 SeguePlan.Gesture(
                     enum(m, "kind", GestureKind.values()) { it.wire }, long(m, "atUs"), toInt(long(m, "units")),
                     longOrNull(m, "count")?.let(::toInt) ?: 0,
+                    m["share"] == true,
                 )
             },
             schema,

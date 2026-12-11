@@ -24,7 +24,7 @@ class LoopCountTest {
     )
 
     @Test
-    fun `the drawing writes the repeat it was given`() {
+    fun `the drawing writes the repeat it was given, as a share of its window`() {
         val shaped = MixCurve.shape(
             plan(null),
             MixCurve.Line(), MixCurve.Line(), MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f),
@@ -34,9 +34,58 @@ class LoopCountTest {
         )
         val g = shaped.gestures.single()
         assertEquals(GestureKind.LOOP, g.kind)
-        assertEquals(500_000L, g.atUs) // 25% of two seconds, and the song starts at its own zero
-        assertEquals(500_000, g.units) // half the window
+        // A quarter into the window, a quarter of it long: millionths of the window, not a time in A,
+        // so a window that later moves takes the repeat with it.
+        assertEquals(250_000L, g.atUs)
+        assertEquals(250_000, g.units)
         assertEquals(3, g.count)
+        assertTrue(g.share)
+    }
+
+    /** A plan whose window is [spanUs] long and opens at [anchorA] of A and [anchorB] of B. */
+    private fun planAt(
+        gestures: List<SeguePlan.Gesture>,
+        spanUs: Long,
+        anchorA: Long,
+        anchorB: Long,
+    ): SeguePlan = SeguePlan(
+        origin = SeguePlan.Origin("test", "test"),
+        outgoing = SeguePlan.Side("a", null, anchorA, SegueFormat.RATE_NOMINAL),
+        incoming = SeguePlan.Side("b", null, anchorB, SegueFormat.RATE_NOMINAL),
+        span = SeguePlan.Span(spanUs, 4, UnitKind.BAR, Clock.ELAPSED),
+        pulse = SeguePlan.Pulse(PulseState.FREE, null, null),
+        lanes = emptyList(),
+        gestures = gestures,
+    )
+
+    @Test
+    fun `the repeat stays where it was drawn when the editor moves the window`() {
+        // A song of 200 s, its window cut to 20%–80%: the mix then starts at 152 s, not at the
+        // planner's 100 s. A repeat written as a time in A would be left behind (here: dropped whole,
+        // 104 s being outside the new window); a share of the window moves with it.
+        val shaped = MixCurve.shape(
+            planAt(emptyList(), spanUs = 8_000_000L, anchorA = 100_000_000L, anchorB = 10_000_000L),
+            MixCurve.Line(), MixCurve.Line(), MixCurve.Line(shape = 0f), MixCurve.Line(shape = 0f),
+            bars = 4,
+            lengthSec = 8.0,
+            loop = MixCurve.Loop(from = 0.25f, to = 0.5f, count = 3),
+        )
+        val mix = app.myspoti.automix.MixPlan(
+            app.myspoti.automix.MixPlan.Style.BLEND, 100.0, 10.0, 8.0, 1.0, 16, 0.5, 0.1, 1.0, 0.0,
+            "test", segue = shaped,
+        )
+        val moved = app.myspoti.automix.MixWindow.apply(
+            mix, 0.2f, 0.8f, 0.1f, 0.9f, durationA = 200.0, durationB = 200.0, entryFloor = 0.0,
+        )
+        assertEquals(152.0, moved.exitA, 1e-2)
+        val g = moved.segue!!.gestures.single()
+        assertTrue("the repeat survived the move", g.share)
+        assertEquals(250_000L, g.atUs)
+        // And the deck reads it in the window it actually plays: a quarter of eight seconds in.
+        val deck = SegueDeck(moved.segue!!, LaneSide.OUTGOING, 48_000, 2)
+        // A quarter of the moved window: its own start, plus a quarter of its eight seconds (the
+        // window's end comes from a float share of the song, so a microsecond or two is allowed).
+        assertEquals(154_000_000.0, deck.loopStartsUs.single().toDouble(), 4.0)
     }
 
     @Test
@@ -58,6 +107,34 @@ class LoopCountTest {
         val endless = plan(SeguePlan.Gesture(GestureKind.LOOP, 250_000L, 500_000))
         assertTrue(!SegueCodec.encode(endless).contains("count"))
         assertEquals(endless, SegueCodec.decode(SegueCodec.encode(endless)))
+    }
+
+    @Test
+    fun `a repeat drawn in the window is repeated by both songs, each in its own timeline`() {
+        // One second of window, the outgoing at 10 s of its song and the incoming at 30 s; the
+        // listener's repeat holds the second quarter. Both songs play it, each where it belongs.
+        val gesture = SeguePlan.Gesture(GestureKind.LOOP, 250_000L, 250_000, 3, share = true)
+        val shared = planAt(listOf(gesture), spanUs = 1_000_000L, anchorA = 10_000_000L, anchorB = 30_000_000L)
+        val started = SegueDeck(shared, LaneSide.OUTGOING, rate, 2).loopStartsUs.single()
+        val entering = SegueDeck(shared, LaneSide.INCOMING, rate, 2).loopStartsUs.single()
+        assertEquals(10_000_000L + 250_000L, started)
+        assertEquals(30_000_000L + 250_000L, entering)
+
+        // And heard: a second of the song, of which the quarter from 12 000 frames on is repeated
+        // twice — pass 0 is the song itself, pass 1 is that pass again, and then it goes on.
+        val frames = 48_000
+        val x = FloatArray(frames * 2)
+        for (i in 0 until frames) { x[i * 2] = i * 1e-5f; x[i * 2 + 1] = i * 1e-5f }
+        val original = x.copyOf()
+        val deck = SegueDeck(
+            shared.copy(gestures = listOf(SeguePlan.Gesture(GestureKind.LOOP, 250_000L, 250_000, 2, share = true))),
+            LaneSide.OUTGOING, rate, 2,
+        )
+        deck.process(x, frames, 10_000_000L)
+        val heard = original[15_000 * 2].toDouble() // the middle of the pass, away from its seams
+        assertEquals(heard, x[15_000 * 2].toDouble(), 1e-6) // pass 0: the song, as it is
+        assertEquals(heard, x[27_000 * 2].toDouble(), 1e-6) // pass 1: the same twelve thousand frames
+        assertEquals(original[40_000 * 2].toDouble(), x[40_000 * 2].toDouble(), 1e-6) // then the song again
     }
 
     private val rate = 48_000

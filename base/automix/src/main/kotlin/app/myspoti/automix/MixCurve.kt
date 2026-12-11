@@ -181,18 +181,21 @@ object MixCurve {
         } ?: plan.span
         // The one gesture Custom may keep: the listener's own repeat. The planner's gestures are its
         // ornaments and go with the rest of its sound; a repeat the listener drew is the drawing.
+        //
+        // Written as a share of the window, in millionths, not as a time in A: the same two points
+        // are then the region they drew in whatever window the deck ends up playing — the editor's
+        // cut or a retime do not move it — and each song reads it in its own timeline, so both
+        // repeat it and the stretch is heard as it was drawn, not only one deck's half of it.
         val repeat = loop?.takeIf { it.count > 0 }?.let { l ->
-            val outgoing = plan.side(LaneSide.OUTGOING)
             val from = l.start.toDouble()
             val share = (l.end - l.start).coerceAtLeast(0.01f).toDouble()
-            val atUs = outgoing.anchorUs +
-                Math.round(from * window.lengthUs * SegueFormat.RATE_NOMINAL / outgoing.ratePpm)
             listOf(
                 SeguePlan.Gesture(
                     GestureKind.LOOP,
-                    atUs,
-                    Math.round(share * window.lengthUs).toInt().coerceAtLeast(1),
+                    Math.round(from * 1_000_000),
+                    Math.round(share * 1_000_000).toInt().coerceAtLeast(1),
                     l.count,
+                    share = true,
                 ),
             )
         }.orEmpty()
