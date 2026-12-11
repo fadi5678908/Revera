@@ -251,7 +251,7 @@ object MixEdits {
 
     /** One repeat as it is kept. */
     private fun loopJson(l: MixLoop) = JSONObject()
-        .put("on", l.on).put("from", l.from.toDouble()).put("to", l.toDouble()).put("count", l.count)
+        .put("on", l.on).put("from", l.from.toDouble()).put("to", l.to.toDouble()).put("count", l.count)
 
     /**
      * One repeat read back: its own object, or the flat keys an older entry kept for both songs
