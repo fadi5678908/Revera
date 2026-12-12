@@ -214,14 +214,25 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
                     val durA = a.durationMs / 1000.0
                     val earliest = (durA * edit.aOut - windowSec).coerceAtLeast(0.0)
                     val d = com.music.spotui.automix.AutoMix.decide(ra, rb, earliest, sameAlbum = false, listener = 1f, edit = edit)
-                    val plan = d.plan
+                    // Not the decision's plan, but the plan the player will actually play: the
+                    // editor's own window moves it (and a window that cannot fit the songs drops the
+                    // deck for the faders, which carry no repeat and no voices' cut).
+                    val mix = app.myspoti.automix.segue.SeguePolicy.timing(d)
+                    val played = if (mix != null && edit.windowSet) app.myspoti.automix.MixWindow.apply(
+                        mix, edit.aIn, edit.aOut, edit.bIn, edit.bOut,
+                        durationA = ra.duration, durationB = rb.duration, entryFloor = rb.contentStart,
+                        lines = app.myspoti.automix.MixCurve.Lines(edit.musicA, edit.musicB, edit.vocalA, edit.vocalB),
+                        maxLength = windowSec,
+                    ) else mix
+                    val plan = played?.segue
                     val bad = plan?.let { app.myspoti.automix.segue.SegueValidator.structural(it) } ?: emptyList()
                     when {
-                        plan == null -> EngineNote(EngineNote.Kind.FADERS, why = d.why.take(60))
+                        mix == null -> EngineNote(EngineNote.Kind.FADERS, why = d.why.take(60))
+                        plan == null -> EngineNote(EngineNote.Kind.FADERS, why = "the window does not fit")
                         bad.isNotEmpty() -> EngineNote(EngineNote.Kind.INVALID, why = bad.joinToString(", ") { it.name })
                         else -> EngineNote(
                             EngineNote.Kind.DECK,
-                            sec = plan.span.lengthUs / 1_000_000.0,
+                            sec = (played?.length ?: plan.span.lengthUs / 1_000_000.0),
                             loops = plan.gestures.size,
                             cuts = plan.lanes.count { it.target == app.myspoti.automix.segue.Target.VOCAL_SPLIT },
                         )
