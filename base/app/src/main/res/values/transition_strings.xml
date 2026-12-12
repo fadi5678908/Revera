@@ -68,4 +68,5 @@
     <string name="transition_engine_off">Engine: data plans are off (Settings › Transitions) — a repeat and a voice cut need them.</string>
     <string name="transition_engine_invalid">Engine: the plan cannot be played (%1$s).</string>
     <string name="transition_preview_flat">The engine has no data plan for this pair: the lines will play on the player\'s own faders, where a repeat and a voice cut have nothing to play on.</string>
+    <string name="transition_journal_title">Engine log</string>
 </resources>

@@ -68,4 +68,5 @@
     <string name="transition_engine_off">المحرك: خطط البيانات متوقفة (الإعدادات › الانتقالات) — التكرار وفصل الكلمات يحتاجانها.</string>
     <string name="transition_engine_invalid">المحرك: الخطة غير قابلة للتشغيل (%1$s).</string>
     <string name="transition_preview_flat">المحرك لا يملك خطة بيانات لهذا الزوج: الخطوط ستُسمع على faders المشغّل، والتكرار وفصل الكلمات لا شيء يُشغّلهما هناك.</string>
+    <string name="transition_journal_title">سجل المحرك</string>
 </resources>

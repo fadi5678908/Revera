@@ -105,6 +105,22 @@ class SegueProcessorTest {
         assertEquals(1_500, MixPreparation.chainLeadMs(105_000_000, 103_500_000))
     }
 
+    @Test fun aPlaceMeasuredFromAnotherZeroIsCorrectedToThePlayersOwn() {
+        // A deck that opens at 2:30 of its song: the sink's buffers are timed from the stream's own
+        // zero, so its places read 0:00 while the song is at 2:30 — a minute and a half out.
+        val p = processor()
+        p.mark(0)                       // the sink's first buffer after the seek
+        p.align(150_000_000)            // the player says 2:30
+        assertEquals(150_000_000, p.positionUs)
+        p.mark(200_000)                 // a tenth of a second later in the stream
+        assertEquals(150_200_000, p.positionUs)
+        // And the ordinary case changes nothing: the chain a quarter of a second ahead of the ear.
+        val q = processor()
+        q.mark(60_250_000)
+        q.align(60_000_000)
+        assertEquals(60_250_000, q.positionUs)
+    }
+
     @Test fun theChainAndThePlayerMustAgreeOnThePlace() {
         assertTrue(MixPreparation.placed(61_000_000, 60_000))
         assertTrue(MixPreparation.placed(60_000_000, 60_000))

@@ -246,7 +246,8 @@ class SegueDeck(
         val wantIso = if (bassBand != null && (bassGain1 < 0.999 || bassGain0 < 0.999)) 1.0 else 0.0
         val voice0 = vocals?.value(u0) ?: 0.0; val voice1 = vocals?.value(u1) ?: 0.0
         // The bells follow the lane once a block; the lane itself moves in seconds, so that is smooth.
-        if (channels >= 2 && vocals != null) {
+        // One channel too: a mono song's words are the whole signal, so the band cut is the cut.
+        if (vocals != null) {
             val cut = voice1.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
             for (b in VOICE_BANDS.indices) {
                 val band = VOICE_BANDS[b]
@@ -265,15 +266,21 @@ class SegueDeck(
             var v = (voice0 + (voice1 - voice0) * p).coerceIn(0.0, 1.0)
             v = v * v * (3 - 2 * v)
             val base = (from + i) * channels
-            if (channels >= 2 && vocals != null && v > 0.0001) {
-                val l = x[base].toDouble()
-                val r = x[base + 1].toDouble()
-                val side = (l - r) * 0.5
+            if (vocals != null && v > 0.0001) {
                 // The bells run whether or not the lane is up, so their state is settled when it starts.
-                var centre = (l + r) * 0.5
-                for (b in voiceShape.indices) centre = voiceShape[b].run(centre)
-                x[base] = (centre + side).toFloat()
-                x[base + 1] = (centre - side).toFloat()
+                if (channels >= 2) {
+                    val l = x[base].toDouble()
+                    val r = x[base + 1].toDouble()
+                    val side = (l - r) * 0.5
+                    var centre = (l + r) * 0.5
+                    for (b in voiceShape.indices) centre = voiceShape[b].run(centre)
+                    x[base] = (centre + side).toFloat()
+                    x[base + 1] = (centre - side).toFloat()
+                } else {
+                    var mono = x[base].toDouble()
+                    for (b in voiceShape.indices) mono = voiceShape[b].run(mono)
+                    x[base] = mono.toFloat()
+                }
             }
             holdMix = if (hold) min(1.0, holdMix + holdStep) else max(0.0, holdMix - holdStep)
             isoMix = if (wantIso > isoMix) min(wantIso, isoMix + isoStep) else max(wantIso, isoMix - isoStep)

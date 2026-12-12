@@ -648,6 +648,8 @@ object LocalPlayer {
         var locked = false
         var worstMs = 0.0
         var loggedAt = 0L
+        /** When the arm's own refusals were last written to the journal (they are not [loggedAt]'s). */
+        var armLoggedAt = 0L
         var bufferedHold = false
         var recoveryAbort = false
         var recoveryGainA = 1f
@@ -732,6 +734,12 @@ object LocalPlayer {
 
     private fun mixStep(p: ExoPlayer): Boolean {
         val m = mix
+        // The audio chain's own idea of the place, checked against each player's: a deck that opens
+        // at an entry point (not at 0:00) can have its buffers timed from another zero, and then a
+        // lane lands nowhere near the drawing and the plan is never armed (the chain and the player
+        // never agree on the place). Corrected here, once a tick, for both songs.
+        segueStages[p]?.align(p.currentPosition * 1000)
+        m?.deck?.let { d -> segueStages[d]?.align(d.currentPosition * 1000) }
         if (m != null && m.state >= MixState.MIXING) return mixing(m)
         if (!p.isPlaying) return false
         val next = p.nextMediaItemIndex
@@ -1084,10 +1092,24 @@ object LocalPlayer {
         val lead = if (stageA?.marked == true) MixPreparation.chainLeadMs(plan.outgoing.anchorUs, stageA.positionUs) else exitMs - pos
         if (lead > MixPreparation.SEGUE_ARM_LEAD_MS) return
         val remaining = (d.duration.takeIf { it > 0 } ?: Long.MAX_VALUE) - d.currentPosition
+        val placedA = stageA != null && MixPreparation.placed(stageA.positionUs, pos)
+        val placedB = stageB != null && MixPreparation.placed(stageB.positionUs, d.currentPosition)
         val ready = stageA != null && stageB != null && stageA.marked && stageB.marked &&
             MixPreparation.segueReady(d.playbackState == Player.STATE_READY, d.totalBufferedDuration, remaining,
-                MixPreparation.placed(stageA.positionUs, pos), MixPreparation.placed(stageB.positionUs, d.currentPosition),
+                placedA, placedB,
                 if (run.state == MixState.PREROLL && run.plan.synced) run.errors.lastOrNull() else null)
+        // A refusal is said out loud, once a second: which condition held it back, and by how much.
+        val nowMs = android.os.SystemClock.uptimeMillis()
+        if (!ready && nowMs - run.armLoggedAt >= 1_000) {
+            run.armLoggedAt = nowMs
+            com.music.spotui.automix.AutoMix.journal(String.format(java.util.Locale.ROOT,
+                "segue arm waiting: lead %d ms, deck %s, buffered %d ms, A %s (%+d ms), B %s (%+d ms)",
+                lead, if (d.playbackState == Player.STATE_READY) "ready" else "state ${d.playbackState}",
+                d.totalBufferedDuration, if (placedA) "placed" else "off",
+                stageA?.let { it.positionUs / 1000 - pos } ?: Long.MIN_VALUE,
+                if (placedB) "placed" else "off",
+                stageB?.let { it.positionUs / 1000 - d.currentPosition } ?: Long.MIN_VALUE))
+        }
         if (ready) {
             stageA!!.arm(plan, app.myspoti.automix.segue.LaneSide.OUTGOING)
             d.volume = 1f

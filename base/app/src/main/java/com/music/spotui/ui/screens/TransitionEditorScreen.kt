@@ -388,6 +388,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
             }
             MixStatusLine(edit = edit, bpmA = bpmA, a = a, b = b)
             EngineLine(engineNote)
+            EngineJournal()
             Spacer(Modifier.height(10.dp))
             PresetsTitle()
             Spacer(Modifier.height(14.dp))
@@ -1330,6 +1331,41 @@ private fun dist(x0: Float, y0: Float, x1: Float, y1: Float): Float {
 @Composable
 private fun BoxWithConstraintsCompat(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.BoxWithConstraintsScope.() -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(modifier, content = content)
+}
+
+/**
+ * The engine's own last words, folded away behind one line: what the player did with the plan, and
+ * — when a pair fell back on the faders — which condition held the arm back. The page is where the
+ * transition is judged, so the reason it did not play is here rather than three screens away.
+ */
+@Composable
+private fun EngineJournal() {
+    val lines = com.music.spotui.automix.AutoMix.journalSnapshot
+    if (lines.isEmpty()) return
+    var open by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clickable { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.transition_journal_title) + (if (open) " ▾" else " ▸"),
+                color = Color(0xFF7A7A7A),
+                fontSize = 10.sp,
+            )
+        }
+        if (open) {
+            for (line in lines.takeLast(8)) {
+                Text(
+                    line,
+                    color = Color(0xFF9A9A9A),
+                    fontSize = 9.sp,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                    modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
+                )
+            }
+        }
+    }
 }
 
 /** Which of the two ways this pair will be heard, as the engine itself answers it. */
