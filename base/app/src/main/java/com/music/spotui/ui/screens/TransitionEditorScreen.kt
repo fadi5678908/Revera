@@ -301,12 +301,18 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
             scrub = 0f
             return@LaunchedEffect
         }
+        var still = 0
+        var last = -1.0
         while (previewing) {
             val pos = runCatching { com.music.spotui.di.LocalPlayer.position() / 1000.0 }.getOrDefault(previewFrom)
             scrub = ((pos - previewFrom) / windowSec).coerceIn(0.0, 1.0).toFloat()
             // A little past the window: a mix that lands on the next downbeat must not be cut.
             if (pos - previewFrom > windowSec + 3.0) break
             if (!com.music.spotui.di.LocalPlayer.active.value) break
+            // Paused (or the player gone): the playhead stands still, and so does this loop.
+            still = if (pos == last) still + 1 else 0
+            last = pos
+            if (still > 150) break
             delay(33)
         }
         scrub = 0f
