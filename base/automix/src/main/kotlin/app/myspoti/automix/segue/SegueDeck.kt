@@ -26,6 +26,18 @@ class SegueDeck(
     private val sweep = curve(Target.SWEEP_HZ); private val peak = curve(Target.SWEEP_PEAK)
     private val rise = curve(Target.RISE_HZ)
     private val bassBand = curve(Target.BASS_BAND)
+    private val vocals = curve(Target.VOCAL_SPLIT)
+    /**
+     * The voices' cut is a band cut, not a kill of the middle: bells spread across the band a voice
+     * lives in ([VOICE_BANDS]) take that band down, and nothing below it — a kick, the sub — or above
+     * it — a cymbal's air — goes with it, which a broadband centre cut took all at once.
+     *
+     * A split of the middle into bands was tried and dropped: sum the bands back and the filters'
+     * phases fight, so a 9 kHz cymbal came out 2 dB louder than it went in. Bells do not sum, so the
+     * only thing they touch is what is near them. At a depth of 0 each bell is the identity, so a
+     * lane at 0 leaves the sample untouched.
+     */
+    private val voiceShape = Array(VOICE_BANDS.size) { Shape() }
     private val room = curve(Target.SEND_ROOM); private val echo = curve(Target.SEND_ECHO)
     private val usesSends = room != null || echo != null
     private val otherSends = plan.lanes.any { it.side != side && (it.target == Target.SEND_ROOM || it.target == Target.SEND_ECHO) }
@@ -73,9 +85,48 @@ class SegueDeck(
 
     private val timeMap = s.ramp?.let { SegueTimeMap(s, plan.span.lengthUs) }
 
-    /** The outgoing song's loops, in order of place, and the first slice's audio. */
-    private val loops = if (side == LaneSide.OUTGOING) plan.gestures.filter { it.kind == GestureKind.LOOP }.sortedBy { it.atUs } else emptyList()
-    private val loopSlice = FloatArray(if (loops.isEmpty()) 0 else frames(loops.maxOf { it.units.toLong() }) * channels)
+    /**
+     * The loops this side plays, in order of place, and the first slice's audio.
+     *
+     * A repeat the listener drew is a share of the window ([SeguePlan.Gesture.share]): here it is
+     * read in this side's own timeline, so both songs repeat the same stretch of the transition and
+     * it lands where it was drawn even if the window was moved after it was written. A planner's
+     * loop is a place in the outgoing song and stays on that side.
+     */
+    private val loops = plan.gestures
+        .filter { holds(it) }
+        .map { g ->
+            if (g.share) {
+                val at = g.atUs / 1_000_000.0 * plan.span.lengthUs * SegueFormat.RATE_NOMINAL / s.ratePpm
+                val len = g.units / 1_000_000.0 * plan.span.lengthUs * SegueFormat.RATE_NOMINAL / s.ratePpm
+                LoopAt(s.anchorUs + Math.round(at), Math.round(len), g.count)
+            } else {
+                LoopAt(g.atUs, g.units.toLong(), g.count)
+            }
+        }
+        .sortedBy { it.atUs }
+    private val loopSlice = FloatArray(if (loops.isEmpty()) 0 else frames(loops.maxOf { it.unitsUs }) * channels)
+
+    /**
+     * What this side has actually done, for the journal: the song position of the last block, the
+     * passes of a repeat replayed so far, and the depth of the voices' cut in that block. Read from
+     * another thread than the audio one, so plain and volatile enough for a number that only grows.
+     */
+    @Volatile var lastAtUs = 0L
+        private set
+    @Volatile var passes = 0
+        private set
+    @Volatile var voiceNow = 0.0
+        private set
+
+    /** Whether this side plays a gesture: a repeat in the window, on this song or on both. */
+    private fun holds(g: SeguePlan.Gesture): Boolean = g.kind == GestureKind.LOOP && when {
+        !g.share -> side == LaneSide.OUTGOING
+        else -> g.side == null || g.side == side
+    }
+
+    /** Where each loop of this side begins in its song: the plan's places, read in this side's timeline. */
+    internal val loopStartsUs: List<Long> get() = loops.map { it.atUs }
     private val loopEdge = max(1, frames(LOOP_EDGE_US))
 
     /** A send's tail outlives the window: both songs are kept under the ceiling until it has rung out. */
@@ -86,6 +137,9 @@ class SegueDeck(
         if (timeMap != null) timeMap.elapsedUs(sourceUs) / plan.span.lengthUs * SegueFormat.T_MAX
         else (sourceUs - s.anchorUs) * SegueFormat.RATE_NOMINAL / s.ratePpm / plan.span.lengthUs * SegueFormat.T_MAX
 
+    /** A loop in this side's timeline: where it starts in the song, how long a pass is, how many passes. */
+    private class LoopAt(val atUs: Long, val unitsUs: Long, val count: Int)
+
     /** The source frames of [from]..[from]+[n], from [atUs] on, replaced by the loop in force: the first pass of a slice is recorded and heard as it is. */
     private fun loop(x: FloatArray, from: Int, n: Int, atUs: Double) {
         val first = loops.first()
@@ -94,7 +148,10 @@ class SegueDeck(
             if (posUs < first.atUs) continue
             val active = loops.last { it.atUs <= posUs }
             val off = Math.round((posUs - active.atUs) * sampleRate / 1e6)
-            val length = frames(active.units.toLong())
+            val length = frames(active.unitsUs)
+            // A loop the listener counted out plays its passes and lets the song go on from where it
+            // stands; one without a count is the planner's, and runs to the end of the window.
+            if (active.count > 0 && off >= length.toLong() * active.count) continue
             val k = (from + i) * channels
             if (active === first && off < length) {
                 for (c in 0 until channels) loopSlice[off.toInt() * channels + c] = x[k + c]
@@ -104,6 +161,8 @@ class SegueDeck(
             // The edges of each pass closed for an instant: the slice's two ends do not meet.
             val edge = min(1f, min((phase + 1f) / loopEdge, (length - phase).toFloat() / loopEdge))
             for (c in 0 until channels) x[k + c] = loopSlice[phase * channels + c] * edge
+            // One pass, one count: the replay's own sample zero, once for each time round.
+            if (phase == 0) passes++
         }
     }
 
@@ -114,6 +173,7 @@ class SegueDeck(
 
     /** [x] holds [frames] interleaved frames, changed in place; [sourceUs] is the first frame's place in the song. */
     fun process(x: FloatArray, frames: Int, sourceUs: Long) {
+        lastAtUs = sourceUs + frames * 1_000_000L / sampleRate
         val block = max(1, tuning.blockFrames)
         var done = 0
         while (done < frames) {
@@ -199,13 +259,47 @@ class SegueDeck(
         val bassGain1 = bassBand?.let { if (it.isNull(u1)) 1.0 else 10.0.pow(it.value(u1) / 20) } ?: 1.0
         val bassGain0 = if (lastBassGain.isNaN()) bassGain1 else lastBassGain
         val wantIso = if (bassBand != null && (bassGain1 < 0.999 || bassGain0 < 0.999)) 1.0 else 0.0
+        val voice0 = vocals?.value(u0) ?: 0.0; val voice1 = vocals?.value(u1) ?: 0.0
+        // The bells follow the lane once a block; the lane itself moves in seconds, so that is smooth.
+        // One channel too: a mono song's words are the whole signal, so the band cut is the cut.
+        if (vocals != null) {
+            val cut = voice1.coerceIn(0.0, 1.0).let { it * it * (3 - 2 * it) }
+            for (b in VOICE_BANDS.indices) {
+                val band = VOICE_BANDS[b]
+                voiceShape[b].bell(band[0], band[2] * cut, band[1], sampleRate)
+            }
+        }
         val roomSend0 = room?.value(u0) ?: 0.0; val roomSend1 = room?.value(u1) ?: 0.0
         val echoSend0 = echo?.value(u0) ?: 0.0; val echoSend1 = echo?.value(u1) ?: 0.0
+        // The deepest cut this block reached: written once, off the audio's fast path.
+        var vPeak = 0.0
         for (i in 0 until n) {
             val p = (i + 1.0) / n
             val gain = g0 + (g1 - g0) * p
             val mix = filterMix + (wantFilter - filterMix) * p
             val riseNow = riseMix + (wantRise - riseMix) * p
+            // The voices' line: the band a voice lives in, through the middle of the image, taken
+            // down; the sides, the bass below the band and the air above it are left as they were.
+            var v = (voice0 + (voice1 - voice0) * p).coerceIn(0.0, 1.0)
+            v = v * v * (3 - 2 * v)
+            if (v > vPeak) vPeak = v
+            val base = (from + i) * channels
+            if (vocals != null && v > 0.0001) {
+                // The bells run whether or not the lane is up, so their state is settled when it starts.
+                if (channels >= 2) {
+                    val l = x[base].toDouble()
+                    val r = x[base + 1].toDouble()
+                    val side = (l - r) * 0.5
+                    var centre = (l + r) * 0.5
+                    for (b in voiceShape.indices) centre = voiceShape[b].run(centre)
+                    x[base] = (centre + side).toFloat()
+                    x[base + 1] = (centre - side).toFloat()
+                } else {
+                    var mono = x[base].toDouble()
+                    for (b in voiceShape.indices) mono = voiceShape[b].run(mono)
+                    x[base] = mono.toFloat()
+                }
+            }
             holdMix = if (hold) min(1.0, holdMix + holdStep) else max(0.0, holdMix - holdStep)
             isoMix = if (wantIso > isoMix) min(wantIso, isoMix + isoStep) else max(wantIso, isoMix - isoStep)
             val isoNow = isoMix
@@ -241,6 +335,7 @@ class SegueDeck(
             }
         }
         lastGain = g1; filterMix = wantFilter; riseMix = wantRise; lastBassGain = bassGain1
+        if (vPeak > voiceNow) voiceNow = vPeak
     }
 
     /** Shelves and a bell on one state-variable filter: stable while they move, and the identity at 0 dB. */
@@ -329,6 +424,20 @@ class SegueDeck(
     companion object {
         /** How long a loop's seam is closed, so its two ends do not click. */
         private const val LOOP_EDGE_US = 3_000L
+
+        /**
+         * Where a voice lives, station by station: Hz, Q, and the dB taken at full depth. The top one
+         * is the shallowest, so a cymbal's air above the band loses about a decibel instead of all of
+         * it, and the lowest is narrow enough to leave the kick's body under 200 Hz alone.
+         */
+        private val VOICE_BANDS = arrayOf(
+            doubleArrayOf(300.0, 1.8, -14.0),
+            doubleArrayOf(600.0, 1.8, -14.0),
+            doubleArrayOf(1_100.0, 1.8, -14.0),
+            doubleArrayOf(1_800.0, 1.8, -14.0),
+            doubleArrayOf(2_800.0, 1.8, -14.0),
+            doubleArrayOf(3_600.0, 2.2, -8.0),
+        )
 
         /** What this engine can execute. Anything else is refused and the transition is left to normal playback. */
         fun playable(p: SeguePlan): Boolean = p.span.clock == Clock.ELAPSED && p.gestures.all { it.kind == GestureKind.LOOP } && SegueValidator.structural(p).isEmpty()

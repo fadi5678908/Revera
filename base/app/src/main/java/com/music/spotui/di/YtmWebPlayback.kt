@@ -12,7 +12,7 @@ import com.music.spotui.di.SongPlayer.QueueItem
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
-/** Audible YTM account player. The page's own autoplay is guarded; Revera owns the queue. */
+/** Audible YTM account player. The page's own autoplay is guarded; fmusic owns the queue. */
 object YtmWebPlayback {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var active by androidx.compose.runtime.mutableStateOf(false)

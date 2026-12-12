@@ -260,6 +260,8 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
     val tint by animateColorAsState(if (isLiked) LikedTint else tintTarget, tween(350), label = "context tint")
 
     var menuSong by remember { mutableStateOf<SongsModel?>(null) }
+    // The row after the one whose menu is open: the transition editor's second song.
+    var menuNext by remember { mutableStateOf<SongsModel?>(null) }
     // "Find in Liked Songs / in playlist", opened from the top bar.
     var find by rememberSaveable { mutableStateOf("") }
     var finding by rememberSaveable { mutableStateOf(false) }
@@ -392,6 +394,9 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
             // is there a list to take the track out of.
             onRemoveFromPlaylist = if (canRemove) ({ removeFromThisPlaylist(sel) }) else null,
             currentPlaylistId = if (inPlaylist) p.uri.substringAfterLast(':') else null,
+            // The junction under the finger, for the transition editor: this list's own.
+            nextSong = menuNext,
+            listUri = p.uri,
         )
     }
 
@@ -600,7 +605,7 @@ private fun ImmersiveContextContent(navController: NavController, vm: ContextVie
                                 dismissKeyboard()
                                 tapper.tap(song) { if (selectedGenre == null && SmartShuffle.on.value == p.uri) vm.playSmart(p, song) else playGenreSong(song) }
                             },
-                            onMore = { menuSong = song },
+                            onMore = { menuSong = song; menuNext = listed.getOrNull(listed.indexOfFirst { it.rowUid == song.rowUid } + 1) },
                             trackNumber = if (numbered) index + 1 else null,
                             showDuration = numbered,
                             showAlbum = !numbered,

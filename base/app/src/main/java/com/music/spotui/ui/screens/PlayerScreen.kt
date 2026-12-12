@@ -237,6 +237,12 @@ fun PlayerScreen(navController: NavController) {
     val artworkPagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val classicSlideX = remember { androidx.compose.animation.core.Animatable(0f) }
     val classicSlideAlpha = remember { androidx.compose.animation.core.Animatable(1f) }
+    // The transition animation's own state (Settings › Transitions): the cover of the song before,
+    // kept over the new one while it arrives. Slide — the player's skip animation — needs none of it.
+    val coverMotion = com.music.spotui.data.preferences.CoverMotionPref.mode
+    val smoothArrive = remember { androidx.compose.animation.core.Animatable(1f) }
+    var smoothFrom by remember { mutableStateOf("") }
+    var smoothShown by remember { mutableStateOf(songCoverUri) }
     var classicLastRewindMs by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
     val classicStepAnim: (Int) -> Unit = remember(titleScope) {
         { dir ->
@@ -270,6 +276,30 @@ fun PlayerScreen(navController: NavController) {
     }
     LaunchedEffect(songId) {
         if (artworkPagerState.currentPage != 1) artworkPagerState.scrollToPage(1)
+    }
+    // The change of song, animated: with Fade the two covers dissolve, with Smooth the old one lifts
+    // away as the new one arrives. A crossfade animates the covers itself (see SongBlend).
+    val coverMotionReduced = com.music.spotui.ui.look.rememberReduceMotion()
+    LaunchedEffect(songCoverUri, coverMotion) {
+        val from = smoothShown
+        smoothShown = songCoverUri
+        // A mix's crossfade blends the two songs' covers itself, but the listener's own animation
+        // still plays over it: it is the choice of Settings › Transitions and must show on every
+        // change of song, mixed or not.
+        val quiet = from == songCoverUri || from.isBlank() || coverMotionReduced ||
+            coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SLIDE
+        if (quiet) {
+            smoothFrom = ""
+            smoothArrive.snapTo(1f)
+            return@LaunchedEffect
+        }
+        smoothFrom = from
+        smoothArrive.snapTo(0f)
+        smoothArrive.animateTo(1f, androidx.compose.animation.core.tween(
+            if (coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SMOOTH) 520 else 360,
+            easing = androidx.compose.animation.core.FastOutSlowInEasing,
+        ))
+        smoothFrom = ""
     }
     // Only a swipe changes track: the pager also lands on another page by itself when it is
     // laid out again at another size (the clip going full screen turns the phone landscape),
@@ -594,6 +624,16 @@ fun PlayerScreen(navController: NavController) {
                                 val beat = if (page == 1) 1f + 0.025f * (mixPulse?.level() ?: 0f) else 1f
                                 val grow = (1f + (1f - shown) * 0.06f) * beat * (1f - 0.06f * kotlin.math.abs(slideFrac))
                                 scaleX = grow; scaleY = grow
+                                // Arriving over the song before it (Fade / Smooth, Settings › Transitions).
+                                if (page == 1 && smoothFrom.isNotBlank()) {
+                                    val p = smoothArrive.value
+                                    alpha *= 0.30f + 0.70f * p
+                                    if (coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SMOOTH) {
+                                        translationY = 20.dp.toPx() * (1f - p)
+                                        scaleX *= 0.94f + 0.06f * p
+                                        scaleY = scaleX
+                                    }
+                                }
                             }.artworkLoop(page == 1 && songPlayingState && !audioBuffering && !canvasOn && !showLyrics && !adPlaying),
                         model = app.myspoti.host.android.Covers.large(cover),
                         contentScale = ContentScale.Crop,
@@ -605,6 +645,23 @@ fun PlayerScreen(navController: NavController) {
                             else Modifier.padding(horizontal = coverInset).aspectRatio(1f).clip(RoundedCornerShape(8.dp)))
                             .graphicsLayer { alpha = 1f - canvasProgress.value }
                             .mixBeat(mixPulse),
+                    )
+                    // The cover of the song before, leaving as the new one arrives.
+                    if (page == 1 && smoothFrom.isNotBlank()) GlideImage(
+                        modifier = (if (immersive) Modifier.fillMaxSize()
+                            else Modifier.padding(horizontal = coverInset).aspectRatio(1f).clip(RoundedCornerShape(8.dp)))
+                            .graphicsLayer {
+                                val p = smoothArrive.value
+                                alpha = (1f - p) * (1f - canvasProgress.value)
+                                if (coverMotion == com.music.spotui.data.preferences.CoverMotionPref.Mode.SMOOTH) {
+                                    translationY = -34.dp.toPx() * p
+                                    val k = 1f + 0.10f * p
+                                    scaleX = k; scaleY = k
+                                }
+                            },
+                        model = app.myspoti.host.android.Covers.large(smoothFrom),
+                        contentScale = ContentScale.Crop,
+                        contentDescription = "",
                     )
                 }
             }
@@ -1629,6 +1686,8 @@ fun PlayerOptionsSheet(
         onDismiss = onDismiss,
         nowPlaying = true,
         onOpenQueue = onOpenQueue,
+        // The list this song is playing from: its transition can be edited from here too.
+        listUri = com.music.spotui.di.LocalPlayer.contextUri,
     )
 }
 

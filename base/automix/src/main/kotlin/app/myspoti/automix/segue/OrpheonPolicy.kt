@@ -28,6 +28,8 @@ class OrpheonRequest(
     val sameAlbum: Boolean = false,
     val tuning: SegueTuning = SegueTuning(),
     val durationBounds: DurationBounds = DurationBounds(),
+    /** The listener's own transition: the styles it keeps (see [SegueRequest.preferSound]). */
+    val preferSound: StyleSound? = null,
 )
 
 /** The decision, with what the bench and the tests look at. */
@@ -53,7 +55,8 @@ internal object OrpheonPolicy {
     fun decide(r: SegueRequest): SegueDecision = plan(
         SongMaps.from(r.a, r.tuning, r.genreA, CATALOGUE_GENRE_CONFIDENCE),
         SongMaps.from(r.b, r.tuning, r.genreB, CATALOGUE_GENRE_CONFIDENCE), OrpheonRequest(
-        r.earliestExitUs, r.listenerRate, r.maxRatePpm, r.maxBars, r.minBars, r.fadeSec, r.eq, r.harmonic, r.sameAlbum, r.tuning, r.durationBounds)).decision
+        r.earliestExitUs, r.listenerRate, r.maxRatePpm, r.maxBars, r.minBars, r.fadeSec, r.eq, r.harmonic, r.sameAlbum, r.tuning, r.durationBounds,
+        r.preferSound)).decision
 
     /** [only] keeps a single style of the catalogue: for listening to one style, and for the tests. */
     fun plan(a: SongMap, b: SongMap, r: OrpheonRequest, only: String? = null): OrpheonOutcome = Run(a, b, r, only).decide()
@@ -123,6 +126,8 @@ internal object OrpheonPolicy {
                     OrpheonFamily.SILENCE -> silence()
                     OrpheonFamily.FALLBACK -> fallback()
                 }.filter { only == null || it.style.id == only }
+                    // The listener's own preset (the transition editor): only its sound is kept.
+                    .filter { r.preferSound == null || it.style.sound == r.preferSound }
                 pick(family, survivors)?.let { return it }
             }
             return OrpheonOutcome(SegueDecision(SegueLevel.NORMAL, null, attempts.toList()), null, null, 0)

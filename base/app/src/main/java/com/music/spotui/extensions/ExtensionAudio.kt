@@ -283,7 +283,11 @@ object ExtensionAudio {
         songs: List<SongsModel>, picked: SongsModel, context: String, shuffle: Boolean, contextUri: String = "",
         isLatest: () -> Boolean = { true }, startMs: Long = 0L,
     ): Boolean {
-        if (picked.spotifyTrackId.isBlank() || !Extensions.hasAudioSource()) return false
+        if (picked.spotifyTrackId.isBlank()) return false
+        // A download is a file the app plays itself: the extensions are not needed for it. Anything
+        // else needs one (its stream is what the local player would be given).
+        val held = OfflineStore.isDownloaded(picked.spotifyTrackId)
+        if (!held && !Extensions.hasAudioSource()) return false
         // Another Spotify Connect device plays: the song goes there, played by Spotify.
         if (com.music.spotui.di.SongPlayer.activeDevice.value != null) return false
         // A song asked ahead (the next one of the queue) is not asked again: the extension would
@@ -291,7 +295,7 @@ object ExtensionAudio {
         // A downloaded song plays from its file whatever the extensions have: asked first, a miss (after
         // up to 13 s) sent a song marked downloaded to Spotify's stream.
         Saved.load()
-        if (!OfflineStore.isDownloaded(picked.spotifyTrackId)) {
+        if (!held) {
             // A tap waits [Extensions.PICK_AUDIO_MS] for the extensions, then Spotify plays the song.
             // The outer bound also covers a wait in the extension's queue or for extensions still loading.
             // The direct path has no safe handoff after fallback; do not detach the resolution.
@@ -319,7 +323,15 @@ object ExtensionAudio {
             AppLog.d("audio: ${picked.title} answered after a newer pick, not played")
             return true
         }
-        val (list, at) = withContext(Dispatchers.Default) { AudioRoute.queue(songs, picked) }
+        val (list, at) = withContext(Dispatchers.Default) {
+            val (all, index) = AudioRoute.queue(songs, picked)
+            // Without an extension, only what the phone holds can play: a queue of stream addresses
+            // nothing answers would skip song after song.
+            if (Extensions.hasAudioSource()) all to index else {
+                val only = all.filter { OfflineStore.isDownloaded(it.spotifyTrackId) }
+                only to only.indexOfFirst { it.spotifyTrackId == picked.spotifyTrackId }.coerceAtLeast(0)
+            }
+        }
         val tracks = withContext(Dispatchers.Default) { list.map(::localTrack) }
         return withContext(Dispatchers.Main) {
             isLatest().also {

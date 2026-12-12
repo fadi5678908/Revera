@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,8 +25,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.QueueMusic
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,7 +34,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,8 +49,6 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import app.myspoti.api.FriendActivity
 import app.myspoti.api.TimeRange
-import app.myspoti.api.TopContent
-import app.myspoti.api.best
 import app.myspoti.engine.R
 import app.myspoti.host.android.MyspotiRuntime
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
@@ -64,13 +57,10 @@ import com.music.spotui.data.api.TopStats
 import com.music.spotui.data.local.ListenHistory
 import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.components.spotifyImageUrl
-import com.music.spotui.ui.navigation.artistRoute
 import com.music.spotui.ui.navigation.profileRoute
 import com.music.spotui.ui.theme.AppAccent
-import com.music.spotui.ui.theme.AppBackground
 import com.music.spotui.ui.theme.AppMuted
 import com.music.spotui.ui.theme.AppText
-import com.music.spotui.ui.theme.tone
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -81,108 +71,6 @@ internal val rangeLabels = listOf(
     TimeRange.MEDIUM_TERM to R.string.stats_range_medium,
     TimeRange.LONG_TERM to R.string.stats_range_long,
 )
-
-@Composable
-private fun StatsChip(label: String, selected: Boolean, onClick: () -> Unit) =
-    FilterChip(selected = selected, onClick = onClick, label = { Text(label) },
-        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AppAccent, selectedLabelColor = Color.Black,
-            labelColor = AppText, containerColor = tone(0xFF2A2A2A)))
-
-/** The tab switch at the top of the recap: Spotify's ranking of the account, or this phone's own counter. */
-@Composable
-internal fun StatsTabs(tab: Int, onTab: (Int) -> Unit) {
-    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(R.string.stats_tab_spotify, R.string.stats_tab_phone).forEachIndexed { i, label ->
-            StatsChip(stringResource(label), i == tab) { onTab(i) }
-        }
-    }
-}
-
-/**
- * The account's listening stats as Spotify ranks them (the official app's "Listening stats" and
- * the profile's top artists and tracks): top artists and tracks over the past 4 weeks, 6 months
- * or year, from `userTopContent`. Spotify sends ranks only, no play counts or minutes.
- */
-@OptIn(ExperimentalGlideComposeApi::class)
-@Composable
-internal fun SpotifyStatsTab(navController: NavController) {
-    var range by rememberSaveable { mutableIntStateOf(0) }
-    var attempt by remember { mutableIntStateOf(0) }
-    val timeRange = rangeLabels[range].first
-    val state by produceState<Result<TopContent>?>(TopStats.cached(timeRange)?.let { Result.success(it) }, timeRange, attempt) {
-        value = runCatching { TopStats.get(timeRange, force = attempt > 0) }
-    }
-    val top = state?.getOrNull()
-    LazyColumn(contentPadding = PaddingValues(bottom = com.music.spotui.ui.components.bottomBarsSpace())) {
-        item {
-            Row(Modifier.padding(16.dp, 12.dp, 16.dp, 0.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                rangeLabels.forEachIndexed { i, (_, label) -> StatsChip(stringResource(label), i == range) { range = i } }
-            }
-        }
-        when {
-            state == null -> item { com.music.spotui.ui.components.SkeletonList(count = 6) }
-            top == null -> item {
-                com.music.spotui.ui.components.ErrorRetry(stringResource(R.string.stats_failed)) { attempt++ }
-            }
-            top.artists.isEmpty() && top.tracks.isEmpty() -> item {
-                Text(stringResource(R.string.stats_empty), color = StatsSubtle, fontSize = 14.sp, modifier = Modifier.padding(16.dp))
-            }
-            else -> {
-                top.artistTotal?.takeIf { it > 0 }?.let { total ->
-                    item {
-                        Text(stringResource(R.string.stats_artists_ranked, total), color = StatsSubtle, fontSize = 14.sp,
-                            modifier = Modifier.padding(16.dp, 14.dp, 16.dp, 0.dp))
-                    }
-                }
-                if (top.artists.isNotEmpty()) {
-                    item { StatsSectionTitle(stringResource(R.string.recap_top_artists)) }
-                    item {
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            itemsIndexed(top.artists, key = { _, a -> a.uri }) { i, a ->
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.width(120.dp).clip(RoundedCornerShape(8.dp))
-                                        .clickable { navController.navigate(artistRoute(a.name, a.uri.substringAfterLast(':'))) },
-                                ) {
-                                    com.music.spotui.ui.components.ProfileAvatar(
-                                        url = spotifyImageUrl(a.images.best(300)?.url), name = a.name, size = 120.dp)
-                                    Spacer(Modifier.height(8.dp))
-                                    Text("${i + 1}. ${a.name}", color = AppText, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                                        maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-                                }
-                            }
-                        }
-                    }
-                }
-                if (top.tracks.isNotEmpty()) {
-                    item { StatsSectionTitle(stringResource(R.string.recap_top_tracks)) }
-                    itemsIndexed(top.tracks, key = { _, t -> t.uri }) { i, t ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth().clickable { SongPlayer.playSong(t.uri) }.padding(16.dp, 6.dp),
-                        ) {
-                            Text("${i + 1}", color = StatsSubtle, fontSize = 16.sp, modifier = Modifier.width(32.dp))
-                            GlideImage(model = spotifyImageUrl(t.album?.images?.best(160)?.url), contentDescription = null,
-                                contentScale = ContentScale.Crop, modifier = Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)))
-                            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                                Text(t.name, color = AppText, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(t.artists.joinToString(", ") { it.name }, color = StatsSubtle, fontSize = 12.sp,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            Text(stringResource(R.string.stats_spotify_note), color = AppMuted, fontSize = 12.sp, modifier = Modifier.padding(16.dp, 24.dp))
-        }
-    }
-}
-
-@Composable
-private fun StatsSectionTitle(text: String) =
-    Text(text, color = AppText, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp, 18.dp, 16.dp, 10.dp))
 
 /** Minutes played per calendar week on this phone (the recap's own counter), the current week last and highlighted. */
 @Composable
@@ -207,7 +95,7 @@ internal fun WeeklyMinutesChart(modifier: Modifier = Modifier) {
                         Modifier.fillMaxWidth()
                             .height((96f * week.minutes / max).coerceAtLeast(2f).dp)
                             .clip(RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp))
-                            .background(if (i == w.lastIndex) AppAccent else tone(0xFF535353)),
+                            .background(if (i == w.lastIndex) AppAccent else Color(0xFF535353)),
                     )
                 }
             }

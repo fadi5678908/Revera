@@ -12,7 +12,11 @@ val keystoreProperties = Properties().apply {
         keystorePropertiesFile.inputStream().use { load(it) }
     }
 }
+// The key debug builds are signed with: the CI secrets' one when present, else the fixed key in
+// ci-tools. One key for every test build, so each installs over the last instead of colliding
+// with it (the runner's throwaway key changes on every run and breaks updates).
 val debugKeystoreFile = rootProject.file("keystore/debug.keystore")
+    .takeIf { it.exists() } ?: rootProject.file("ci-tools/debug.keystore")
 val lineageFile = rootProject.file("keystore/${keystoreProperties.getProperty("lineageFile", "lineage.bin")}")
 
 // -PautomixLab: a test app with its own data, installed alongside every regular/dev build.
@@ -27,6 +31,8 @@ val ABI_NAMES = mapOf("arm64-v8a" to "ARMv8", "armeabi-v7a" to "ARMv7")
  * follows the app id: Myspoti's own releases (app.myspoti, app.myspoti.stable) are "Myspoti-...",
  * so their update check, which installs only its own package, opens the release page for these
  * instead of trying an APK it cannot install over itself.
+ * It is the *file name* the update check looks for in the release list it reads, which is not
+ * renamed with the app's label: renaming it would make every update unfindable.
  */
 val APK_NAME = "Revera"
 val projectUrl = "https://revera.caruno.wtf/carunodev/Revera"
@@ -50,7 +56,7 @@ android {
     val beta = findProperty("appVersionName") == null || version.contains("-beta")
     defaultConfig {
         applicationId = if (automixLab) "app.revera.automixlab" else "app.revera.dev"
-        manifestPlaceholders["appLabel"] = if (automixLab) "Revera Mix Lab" else "Revera"
+        manifestPlaceholders["appLabel"] = if (automixLab) "fmusic Mix Lab" else "fmusic"
         // The adb command line (com.music.spotui.cli): betas and debug builds only.
         manifestPlaceholders["cliEnabled"] = beta.toString()
         minSdk = 29
@@ -117,7 +123,7 @@ android {
     buildTypes {
         debug {
             // Installs next to the release apps (own data, own sign-in).
-            manifestPlaceholders["appLabel"] = if (automixLab) "Revera Mix Lab" else "Revera dev"
+            manifestPlaceholders["appLabel"] = if (automixLab) "fmusic Mix Lab" else "fmusic dev"
             manifestPlaceholders["cliEnabled"] = "true"
         }
         release {
@@ -127,7 +133,7 @@ android {
             // -PoverDev: the optimised build under the dev app's id, to measure the speed of a
             // beta on the test phone without replacing the signed beta installed there.
             if (findProperty("overDev") != null && !automixLab) {
-                manifestPlaceholders["appLabel"] = "Revera dev"
+                manifestPlaceholders["appLabel"] = "fmusic dev"
             }
             // The Mix Lab stays drivable from the CLI in its optimised build, as in its debug one.
             if (automixLab) manifestPlaceholders["cliEnabled"] = "true"

@@ -650,6 +650,8 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
     }
     val tint by androidx.compose.animation.animateColorAsState(tintTarget, androidx.compose.animation.core.tween(350), label = "tint")
     var menuSong by remember { mutableStateOf<SongsModel?>(null) }
+    // The row after the one whose menu is open: the transition editor's second song.
+    var menuNext by remember { mutableStateOf<SongsModel?>(null) }
     var savedInSong by remember { mutableStateOf<SongsModel?>(null) }
     // "Find in Liked Songs / in playlist".
     var find by remember { mutableStateOf("") }
@@ -767,6 +769,9 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
             // is there a list to take the track out of.
             onRemoveFromPlaylist = if (canRemove) ({ removeFromThisPlaylist(sel) }) else null,
             currentPlaylistId = if (inPlaylist) p.uri.substringAfterLast(':') else null,
+            // The junction under the finger, for the transition editor: this list's own.
+            nextSong = menuNext,
+            listUri = p.uri,
         )
     }
 
@@ -1228,7 +1233,7 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
                 offline = com.music.spotui.data.offline.OfflineStore.statusOf(song.spotifyTrackId),
                 addedBy = vm.adders.value.let { a -> a["row:" + song.rowUid] ?: a["song:" + song.spotifyTrackId] },
                 onClick = { dismissKeyboard(); if (selectedGenre == null && SmartShuffle.on.value == p.uri) vm.playSmart(p, song) else playGenreSong(song) },
-                onMore = { menuSong = song },
+                onMore = { menuSong = song; menuNext = listed.getOrNull(listed.indexOfFirst { it.rowUid == song.rowUid } + 1) },
                 onSaved = { savedInSong = song },
                 handle = if (reordering) drag.handle(song.rowUid) else null,
             ) }
@@ -1244,7 +1249,9 @@ private fun ContextContent(navController: NavController, vm: ContextViewModel, p
                     Text(stringResource(R.string.local_added_section), color = AppText, fontSize = 18.sp, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(16.dp, 20.dp, 16.dp, 4.dp))
                 }
-                localItems(additions, p.name) { com.music.spotui.data.local.LocalPlaylists.removeFromSpotify(playlistId, it.key) }
+                localItems(additions, p.name, p.uri, navController) {
+                    com.music.spotui.data.local.LocalPlaylists.removeFromSpotify(playlistId, it.key)
+                }
             }
         }
         // An album: Spotify's "More like this", albums close to its first song.

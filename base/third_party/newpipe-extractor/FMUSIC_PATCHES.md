@@ -1,4 +1,4 @@
-# Revera changes to NewPipe Extractor
+# fmusic changes to NewPipe Extractor
 
 This directory vendors the production sources from
 [`TeamNewPipe/NewPipeExtractor` `v0.26.5`](https://github.com/TeamNewPipe/NewPipeExtractor/tree/v0.26.5).
@@ -16,6 +16,6 @@ Android API 31.
 
 ## Build host
 
-The upstream build requested a JDK 11 toolchain. Revera compiles it with the
+The upstream build requested a JDK 11 toolchain. fmusic compiles it with the
 installed JDK 17 while setting `--release 11`, preserving the upstream Java
 bytecode and API target.

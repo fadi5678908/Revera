@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.CreateNewFolder
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.Share
@@ -439,7 +440,16 @@ fun FolderScreen(navController: NavController, uri: String, initialName: String)
 
 @OptIn(ExperimentalGlideComposeApi::class)
 @Composable
-private fun LocalItemRow(item: LocalItem, current: Boolean, onClick: () -> Unit) {
+private fun LocalItemRow(
+    item: LocalItem,
+    current: Boolean,
+    next: LocalItem?,
+    contextUri: String,
+    navController: NavController?,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().pressable(0.97f, onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
@@ -453,18 +463,85 @@ private fun LocalItemRow(item: LocalItem, current: Boolean, onClick: () -> Unit)
             Text(item.title, color = if (current) Green else AppText, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (item.artist.isNotBlank()) Text(item.artist, color = AppMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        // A phone file has its own menu too: the transition into the song after it, or its removal.
+        Icon(
+            Icons.Filled.MoreVert, contentDescription = stringResource(R.string.transition_more),
+            tint = AppMuted,
+            modifier = Modifier.size(22.dp).pressable(0.9f) { menu = true }.padding(start = 6.dp),
+        )
+    }
+    if (menu) LocalItemMenu(item, next, contextUri, navController, onDismiss = { menu = false }, onRemove = onRemove)
+}
+
+/** The menu of a phone file in a list: its transition, and its removal where a list holds it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LocalItemMenu(
+    item: LocalItem,
+    next: LocalItem?,
+    contextUri: String,
+    navController: NavController?,
+    onDismiss: () -> Unit,
+    onRemove: (() -> Unit)?,
+) {
+    com.music.spotui.ui.components.LookSheet(onDismissRequest = onDismiss, containerColor = SheetColor) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 12.dp)) {
+            if (navController != null) {
+                SheetRow(Icons.Outlined.SwapHoriz, stringResource(R.string.transition_title)) {
+                    onDismiss()
+                    // The same pairing the lists above offer: this song, then the one after it.
+                    com.music.spotui.ui.screens.TransitionHandoff.open(
+                        navController, item.asSong(), next?.asSong(), contextUri,
+                    )
+                }
+            }
+            if (onRemove != null) {
+                SheetRow(Icons.Outlined.Delete, stringResource(R.string.context_menu_remove_from_playlist)) {
+                    onDismiss()
+                    onRemove()
+                }
+            }
+        }
     }
 }
 
-/** Phone files in a list ([items]), played by the local player; swipe right to left to remove. */
-fun androidx.compose.foundation.lazy.LazyListScope.localItems(items: List<LocalItem>, context: String, onRemove: (LocalItem) -> Unit) {
+/** A phone file as the transition page knows a song: its own address, and nothing Spotify's. */
+private fun LocalItem.asSong(): com.music.spotui.data.entity.SongsModel = com.music.spotui.data.entity.SongsModel(
+    id = toTrack().id.toInt(),
+    title = title,
+    album = album,
+    singer = artist,
+    coverUri = artUri,
+    url = uri,
+    durationMs = durationMs.toInt(),
+)
+
+/**
+ * Phone files in a list ([items]), played by the local player; swipe right to left to remove, and a
+ * menu of their own (the transition into the next song, kept under [contextUri]).
+ */
+fun androidx.compose.foundation.lazy.LazyListScope.localItems(
+    items: List<LocalItem>,
+    context: String,
+    contextUri: String = "",
+    navController: NavController? = null,
+    onRemove: (LocalItem) -> Unit,
+) {
     itemsIndexed(items, key = { _, i -> i.key }) { index, item ->
         val np = SongPlayer.nowPlaying.value
         val track = item.toTrack()
         SwipeToRemove(item.key, onRemove = { onRemove(item) }) {
-            LocalItemRow(item, LocalPlayer.active.value && np.uri == "local:${track.id}") {
-                LocalPlayer.play(items.map { it.toTrack() }, index, context = context)
-            }
+            LocalItemRow(
+                item = item,
+                current = LocalPlayer.active.value && np.uri == "local:${track.id}",
+                next = items.getOrNull(index + 1),
+                contextUri = contextUri,
+                navController = navController,
+                onClick = {
+                    LocalPlayer.play(items.map { it.toTrack() }, index, context = context, contextUri = contextUri)
+                },
+                onRemove = { onRemove(item) },
+            )
         }
     }
 }
@@ -505,14 +582,17 @@ fun LocalPlaylistScreen(navController: NavController, id: String) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.size(52.dp).pressable(0.92f) {
-                            LocalPlayer.play(playlist.items.map { it.toTrack() }, 0, context = playlist.name)
+                            LocalPlayer.play(
+                                playlist.items.map { it.toTrack() }, 0,
+                                context = playlist.name, contextUri = "local:playlist:" + id,
+                            )
                         }.clip(CircleShape).background(Green),
                     ) {
                         Icon(painterResource(R.drawable.play_svgrepo_com), stringResource(R.string.content_description_play_button), tint = Color.Black, modifier = Modifier.size(24.dp))
                     }
                 }
             }
-            localItems(playlist.items, playlist.name) { LocalPlaylists.remove(id, it.key) }
+            localItems(playlist.items, playlist.name, "local:playlist:" + id, navController) { LocalPlaylists.remove(id, it.key) }
         }
     }
 }

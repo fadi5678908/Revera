@@ -46,6 +46,7 @@ import androidx.compose.material.icons.outlined.Bookmark
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.SwapHoriz
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.ThumbDownOffAlt
 import kotlinx.coroutines.launch
@@ -101,6 +102,10 @@ fun SongOptionsSheet(
     onRemoveFromPlaylist: (() -> Unit)? = null,
     // The playlist the track is shown in, so the "Add to another playlist" picker can hide it.
     currentPlaylistId: String? = null,
+    // The song after this one in the list on screen, and the list itself: the transition editor
+    // opens on this junction and keeps its choice for this list only. Null next: the last song.
+    nextSong: SongsModel? = null,
+    listUri: String = "",
 ) {
     if (song.url.removePrefix("catalog:").startsWith("ytmusic:track:")) {
         com.music.spotui.ui.components.YtmSongMenu(song, navController, onDismiss, nowPlaying, onOpenQueue, currentPlaylistId)
@@ -260,6 +265,14 @@ fun SongOptionsSheet(
                         toast(context.getString(R.string.download_notification_downloading))
                     }
                     onDismiss()
+                }
+            }
+            // A transition of its own for this song in this list (AutoMix reads it before planning).
+            // Only where a list is on screen: a junction needs the song that comes after it.
+            if (listUri.isNotBlank() && !isRadio) {
+                MenuRow(Icons.Outlined.SwapHoriz, stringResource(R.string.transition_title)) {
+                    onDismiss()
+                    com.music.spotui.ui.screens.TransitionHandoff.open(navController, song, nextSong, listUri)
                 }
             }
             MenuRow(Icons.Outlined.Radio, stringResource(R.string.context_menu_go_to_song_radio), enabled = hasId) {

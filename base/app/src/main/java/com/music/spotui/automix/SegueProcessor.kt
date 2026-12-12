@@ -7,9 +7,11 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import app.myspoti.automix.segue.GestureKind
 import app.myspoti.automix.segue.LaneSide
 import app.myspoti.automix.segue.SegueDeck
 import app.myspoti.automix.segue.SeguePlan
+import app.myspoti.automix.segue.Target
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -21,6 +23,8 @@ import java.nio.ByteOrder
 @UnstableApi
 class SegueProcessor : BaseAudioProcessor() {
     private class Armed(val plan: SeguePlan, val side: LaneSide)
+
+    private companion object { val NEXT = java.util.concurrent.atomic.AtomicInteger(1) }
 
     @Volatile private var armed: Armed? = null
     @Volatile private var holding = false
@@ -34,10 +38,35 @@ class SegueProcessor : BaseAudioProcessor() {
     @Volatile var marked = false
         private set
 
-    /** From [SegueSink], on the playback thread, ahead of the buffer it describes. */
-    fun mark(sourceUs: Long) { positionUs = sourceUs; marked = true }
+    /** The last place the sink named, and the player's own at the same moment: [align]'s two numbers. */
+    @Volatile private var sinkUs = 0L
 
-    fun arm(plan: SeguePlan, side: LaneSide) { holding = false; armed = Armed(plan, side) }
+    /**
+     * How far the chain is from the player's own position, measured once a tick: the player's buffer
+     * (a second at most) plus whatever the sink's timestamps are measured from. Reported, never
+     * applied: the chain's own clock — the sink's mark of each buffer, advanced as the buffers come —
+     * is the one the lanes are read against, and resetting it from another thread only made the
+     * automation lag behind the drawing.
+     */
+    @Volatile var leadUs = 0L
+        private set
+
+    /** From [SegueSink], on the playback thread, ahead of the buffer it describes. */
+    fun mark(sourceUs: Long) { sinkUs = sourceUs; positionUs = sourceUs; marked = true }
+
+    /** Measures the chain against the player's own position. Changes nothing it does not own. */
+    fun align(playerPositionUs: Long) {
+        if (!marked || playerPositionUs <= 0) return
+        leadUs = sinkUs - playerPositionUs
+    }
+
+    fun arm(plan: SeguePlan, side: LaneSide) {
+        holding = false
+        armedGestures = plan.gestures.count { it.kind == GestureKind.LOOP }
+        armedVoices = plan.lanes.count { it.side == side && it.target == Target.VOCAL_SPLIT }
+        passes = 0; voiceDepth = 0.0
+        armed = Armed(plan, side)
+    }
 
     /** Plain copies from the next buffer on: for a side whose lanes have settled on neutral. */
     fun disarm() { holding = false; armed = null }
@@ -46,6 +75,27 @@ class SegueProcessor : BaseAudioProcessor() {
     fun release() { if (armed != null) holding = true }
 
     val isArmed: Boolean get() = armed != null
+
+    // ── What the chain is actually doing, for the journal ──
+
+    /** The plan this side was armed with, and how many repeats and voices' cuts it carries. */
+    @Volatile private var armedGestures = 0
+    @Volatile private var armedVoices = 0
+
+    /** The repeats this side has replayed, the deepest voices' cut it reached, and its last place. */
+    @Volatile var passes = 0
+        private set
+    @Volatile var voiceDepth = 0.0
+        private set
+    @Volatile var atUs = 0L
+        private set
+
+    /** Which stage this is: two players sharing one would show here as the same id twice. */
+    val id: Int = NEXT.getAndIncrement()
+
+    fun armedSummary(): String = if (armed == null) "unarmed" else
+        "#$id ${if (armed?.side == LaneSide.OUTGOING) "A" else "B"} $armedGestures repeat(s) $armedVoices voice cut(s)"
+
 
     override fun onConfigure(format: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (format.encoding != C.ENCODING_PCM_16BIT && format.encoding != C.ENCODING_PCM_FLOAT) return AudioProcessor.AudioFormat.NOT_SET
@@ -77,13 +127,16 @@ class SegueProcessor : BaseAudioProcessor() {
         if (format.encoding == C.ENCODING_PCM_FLOAT) for (i in 0 until n) s[i] = pcm.getFloat()
         else for (i in 0 until n) s[i] = pcm.getShort() / 32768f
         d.process(s, frames, at)
+        passes = d.passes
+        voiceDepth = d.voiceNow
+        atUs = d.lastAtUs
         if (format.encoding == C.ENCODING_PCM_FLOAT) for (i in 0 until n) out.putFloat(s[i])
         else for (i in 0 until n) out.putShort((s[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort())
         out.flip()
         if (holding && d.holdSettled) { armed = null; holding = false }
     }
 
-    override fun onReset() { deck = null; deckOf = null; armed = null; holding = false; marked = false; positionUs = 0 }
+    override fun onReset() { deck = null; deckOf = null; armed = null; holding = false; marked = false; positionUs = 0; sinkUs = 0; leadUs = 0 }
 }
 
 /** Tells the [SegueProcessor] at the head of the chain where each buffer sits in the song. */

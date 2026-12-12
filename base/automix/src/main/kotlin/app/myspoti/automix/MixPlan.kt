@@ -37,6 +37,11 @@ class MixPlan(
     val filtered: Boolean = false,
     /** The data plan this timing was read from; when set, the engine plays its lanes, not [levels]. */
     val segue: app.myspoti.automix.segue.SeguePlan? = null,
+    /**
+     * The listener's own lines (the transition editor), for a mix played by the player's faders
+     * rather than the deck: [levels] then follows the drawing instead of the preset's blend.
+     */
+    val lines: MixCurve.Lines? = null,
 ) {
     enum class Style {
         /** Beat-matched blend over several bars with a bass swap. */
@@ -47,8 +52,18 @@ class MixPlan(
         FADE,
     }
 
+    /** The same mix with the listener's lines attached (a plan the player's faders will play). */
+    fun withLines(l: MixCurve.Lines?): MixPlan =
+        if (l == null || l === lines) this
+        else MixPlan(style, exitA, entryB, length, speedB, beats, swapAt, beatShare, matchB, restoreSec, note, matchA, filtered, segue, l)
+
+    /** The same mix without its deck: what the player's own faders then play. */
+    fun withoutDeck(): MixPlan =
+        if (segue == null) this
+        else MixPlan(MixPlan.Style.FADE, exitA, entryB, length, 1.0, 0, swapAt, beatShare, matchB, restoreSec, note, matchA, filtered, null, lines)
+
     fun volumeFallback(): MixPlan? = if (segue == null || synced || ramped || speedB != 1.0) null else
-        MixPlan(style, exitA, entryB, length, speedB, beats, swapAt, beatShare, matchB, restoreSec, note, matchA, filtered)
+        MixPlan(style, exitA, entryB, length, speedB, beats, swapAt, beatShare, matchB, restoreSec, note, matchA, filtered, lines = lines)
 
     val synced get() = style != Style.FADE
     val endA get() = exitA + length
@@ -63,16 +78,21 @@ class MixPlan(
         if (x <= 0) return Levels(1.0, 0.0, 0.0, KILL, 0.0, 0.0)
         if (x >= 1) return Levels(0.0, matchB, KILL, 0.0, 0.0, 0.0)
         val raw = rawLevels(x)
+        // The listener's own music lines, when this mix is played by the faders rather than the deck:
+        // each song's gain then follows where they drew it, not the preset's blend.
+        val drawn = lines?.takeIf { segue == null }
+        val gainA = if (drawn == null) raw.gainA else MixCurve.level(x, drawn.musicA, outgoing = true)
+        val gainB = if (drawn == null) raw.gainB else MixCurve.level(x, drawn.musicB, outgoing = false) * matchB
         // A eased down to B's level over the first half, so the loudness holds when A leaves.
         val down = 1 - (1 - matchA) * smooth((x / 0.5).coerceIn(0.0, 1.0))
-        val a = raw.gainA * down
-        val b = raw.gainB
+        val a = gainA * down
+        val b = gainB
         // Keep the energy envelope bounded even when the phone cannot attach the DJ EQ.
         // This preserves the fader ratio and the bass hand-off without the +2 dB swell of two
         // full-level decks. It is an equal-power bound, not a limiter for correlated sample peaks.
         val power = a * a + b * b
         val scale = if (power > 1.0) 1.0 / sqrt(power) else 1.0
-        if (scale == 1.0 && down == 1.0) return raw
+        if (scale == 1.0 && down == 1.0 && drawn == null) return raw
         return Levels(a * scale, b * scale, raw.lowA, raw.lowB, raw.highA, raw.highB)
     }
 

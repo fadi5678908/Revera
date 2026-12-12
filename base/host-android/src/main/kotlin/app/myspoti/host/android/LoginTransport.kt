@@ -22,7 +22,7 @@ internal class LoginTransport(private val view: WebView, private val cookieJar: 
     fun install() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-        WebViewCompat.addWebMessageListener(view, "ReveraLoginNet", setOf(ORIGIN)) { _, message, origin, mainFrame, _ ->
+        WebViewCompat.addWebMessageListener(view, "FmusicLoginNet", setOf(ORIGIN)) { _, message, origin, mainFrame, _ ->
             if (mainFrame && origin.toString() == ORIGIN) message.data?.let(::receive)
         }
         WebViewCompat.addDocumentStartJavaScript(view, SCRIPT, setOf(ORIGIN))
@@ -76,7 +76,7 @@ internal class LoginTransport(private val view: WebView, private val cookieJar: 
             cookieJar().flush()
             AppLog.d("login transport code request -> $status")
             val reply = JSONObject().put("id", id).put("doc", doc).put("status", status).put("body", body)
-            view.evaluateJavascript("window.__reveraLoginReply && window.__reveraLoginReply($reply)", null)
+            view.evaluateJavascript("window.__fmusicLoginReply && window.__fmusicLoginReply($reply)", null)
         }
     }
 
@@ -91,10 +91,10 @@ internal class LoginTransport(private val view: WebView, private val cookieJar: 
 
         private val SCRIPT = """
             (() => {
-              if (window !== window.top || window.__reveraLoginReply || !window.ReveraLoginNet) return;
+              if (window !== window.top || window.__fmusicLoginReply || !window.FmusicLoginNet) return;
               const original = window.fetch.bind(window), pending = new Map();
               const doc = Math.random().toString(36).slice(2); let seq = 0;
-              window.__reveraLoginReply = r => {
+              window.__fmusicLoginReply = r => {
                 if (r.doc !== doc) return;
                 const p = pending.get(r.id); if (!p) return;
                 clearTimeout(p.timer); pending.delete(r.id);
@@ -111,7 +111,7 @@ internal class LoginTransport(private val view: WebView, private val cookieJar: 
                   const id = ++seq;
                   const timer = setTimeout(() => {pending.delete(id);reject(new TypeError('Login request timed out'));},28000);
                   pending.set(id,{resolve,reject,timer});
-                  ReveraLoginNet.postMessage(JSON.stringify({id,doc,url:req.url,method:req.method,headers:Object.fromEntries(req.headers),brands:(navigator.userAgentData?.brands||[]).map(b=>'"'+b.brand+'";v="'+b.version+'"').join(', '),body}));
+                  FmusicLoginNet.postMessage(JSON.stringify({id,doc,url:req.url,method:req.method,headers:Object.fromEntries(req.headers),brands:(navigator.userAgentData?.brands||[]).map(b=>'"'+b.brand+'";v="'+b.version+'"').join(', '),body}));
                 });
               };
             })();

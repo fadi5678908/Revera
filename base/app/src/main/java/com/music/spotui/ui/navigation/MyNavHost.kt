@@ -74,6 +74,10 @@ fun MyNavHost(
         popEnterTransition = { if (immersiveState.value) IPages.popEnter(reduceState.value)(this) else if (reduceState.value) EnterTransition.None else navPopEnter(initialState, targetState) },
         popExitTransition = { if (immersiveState.value) IPages.popExit(reduceState.value)(this) else if (reduceState.value) ExitTransition.None else navPopExit(initialState, targetState) },
     ){
+        // The transition editor of one playlist junction (see TransitionHandoff: the songs come in memory).
+        page(Routes.TransitionEditor.route){
+            com.music.spotui.ui.screens.TransitionEditorScreen(navHostController)
+        }
         page(Routes.Home.route){
             if (isImmersive()) com.music.spotui.ui.immersive.screens.ImmersiveHomeScreen(navHostController) else HomeScreen(navHostController)
         }
@@ -139,7 +143,19 @@ fun MyNavHost(
         }
 
         page(Routes.Recap.route) {
-            if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveRecapScreen(navHostController) else com.music.spotui.ui.screens.RecapScreen(navHostController)
+            if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveRecapScreen(navHostController) else com.music.spotui.ui.screens.ListeningStatsScreen(navHostController)
+        }
+
+        // The pages behind the listening-stats cards: the phone's minutes, and the ranked
+        // artists and songs. The Immersive look keeps its single recap page.
+        page(Routes.ListeningMinutes.route) {
+            if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveRecapScreen(navHostController) else com.music.spotui.ui.screens.ListeningMinutesScreen(navHostController)
+        }
+        page(Routes.ListeningTopArtists.route) {
+            if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveRecapScreen(navHostController) else com.music.spotui.ui.screens.ListeningRankedScreen(navHostController, tracks = false)
+        }
+        page(Routes.ListeningTopSongs.route) {
+            if (isImmersive()) com.music.spotui.ui.immersive.pages.ImmersiveRecapScreen(navHostController) else com.music.spotui.ui.screens.ListeningRankedScreen(navHostController, tracks = true)
         }
 
         page(Routes.Friends.route) {

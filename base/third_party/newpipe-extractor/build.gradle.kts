@@ -14,7 +14,7 @@ allprojects {
 
     tasks.withType<JavaCompile> {
         options.encoding = Charsets.UTF_8.toString()
-        // Revera's build JDK is 17, while this upstream release originally requested a
+        // fmusic's build JDK is 17, while this upstream release originally requested a
         // separately installed JDK 11. Keep Java 11 bytecode and APIs without that toolchain.
         options.release.set(11)
     }

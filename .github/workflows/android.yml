@@ -19,6 +19,10 @@ defaults:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # The debug APK is published to a fixed pre-release: a link that works on a phone and does not
+    # expire like an artifact does (fourteen days).
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v7
 
@@ -37,7 +41,45 @@ jobs:
       # testDebugUnitTest, the JVM modules (extensions, api-spotify, host-cdp) run test.
       # The live tests in host-cdp skip themselves without a browser to drive.
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest :host-android:testDebugUnitTest :extensions:test :api-spotify:test :host-cdp:test
+        shell: bash
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest :host-android:testDebugUnitTest :extensions:test :api-spotify:test :host-cdp:test 2>&1 | tee gradle-tests.log
+
+      # Why the job stopped, on the run's annotations: they are readable through the API, the job
+      # log is not (it redirects to blob storage).
+      - name: Why it failed
+        if: ${{ failure() }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          shown = 0
+          for f in glob.glob('**/build/test-results/**/*.xml', recursive=True):
+              try:
+                  root = ET.parse(f).getroot()
+              except Exception:
+                  continue
+              for case in root.iter('testcase'):
+                  for fail in list(case.findall('failure')) + list(case.findall('error')):
+                      if shown >= 10:
+                          raise SystemExit(0)
+                      msg = (fail.get('message') or fail.text or '').strip().replace('\n', ' ')
+                      print(f"::error::{case.get('classname')}.{case.get('name')}: {msg[:180]}")
+                      shown += 1
+          if shown:
+              raise SystemExit(0)
+          for line in open('gradle-tests.log', errors='replace'):
+              if shown >= 10:
+                  break
+              t = line.rstrip()
+              low = t.lower()
+              if low.startswith('e: ') or 'error:' in low or low.startswith('> task') and 'failed' in low or low.startswith('execution failed'):
+                  print(f"::error::{t[:200]}")
+                  shown += 1
+          if not shown:
+              print("::error::the job stopped without a compiler error or a failing test in the log")
+          PY
 
       - name: Test reports
         if: ${{ failure() }}
@@ -50,9 +92,11 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+      # One ABI: the phone's own (-Pabis=arm64-v8a), so the file stays small enough to download
+      # and install from the phone itself.
       - name: Debug APK
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleDebug -Pabis=arm64-v8a
 
       - uses: actions/upload-artifact@v7
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -60,6 +104,53 @@ jobs:
           name: myspoti-debug
           path: base/app/build/outputs/apk/debug/*.apk
           retention-days: 14
+
+      # The file that gets installed: prove it is a well-formed, signed APK before it is published,
+      # and print the signer — a build signed with a different key than the one already on the phone
+      # is the one install failure that looks like a broken file.
+      - name: Verify the debug APK
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          set -o pipefail
+          build_tools="$ANDROID_HOME/build-tools/36.0.0"
+          # The digest of the key committed in ci-tools: every test build must carry it, or a phone
+          # with the previous build on it will refuse this one as a corrupt file.
+          signer=cf1f62bd21b1d3bc5db575abd4c38a192986e5e645b7edaf4ed3b5a2fd016790
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            echo "::notice::$(basename "$apk"), $(stat -c %s "$apk") bytes, sha256 $(sha256sum "$apk" | cut -d' ' -f1)"
+            "$build_tools/apksigner" verify --verbose --print-certs "$apk" > apk-verify.log
+            cat apk-verify.log
+            "$build_tools/aapt" dump badging "$apk" | grep -E "^(package|native-code|sdkVersion|targetSdkVersion):"
+            digest=$(grep -m1 "certificate SHA-256 digest" apk-verify.log | sed 's/.*digest: *//' | tr -d '[:space:]')
+            if [ "$digest" != "$signer" ]; then
+              echo "::error::signed by $digest, not the fixed debug key: the APK would not install over the last build"
+              exit 1
+            fi
+            echo "::notice::signed with the fixed debug key"
+          done
+
+      # The same APK on a release page: "app-debug.apk" under Releases, installable in one tap.
+      # The tag is not a "v*" one, so the signed release job below is not what runs here.
+      - name: Publish the debug APK
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=debug-build
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --title "fmusic — debug build (latest)" --prerelease \
+              --notes "The debug APK of the last commit: install it on the phone to try the app. Replaced on every build."
+          fi
+          # An APK left under the app's previous name (revera-…): deleted, so the page never
+          # offers a stale file beside the current one.
+          gh release view "$tag" --json assets --jq '.assets[].name' \
+            | grep -v -e '^fmusic-arm64-debug\.apk$' -e '^fmusic-arm64-debug\.apk\.sha256$' \
+            | while read -r stale; do gh release delete-asset "$tag" "$stale" --yes || true; done || true
+          cp app/build/outputs/apk/debug/*.apk fmusic-arm64-debug.apk
+          # The exact size and checksum beside it: a download can be checked instead of guessed at.
+          sha256sum fmusic-arm64-debug.apk > fmusic-arm64-debug.apk.sha256
+          stat -c '%s bytes' fmusic-arm64-debug.apk >> fmusic-arm64-debug.apk.sha256
+          gh release upload "$tag" fmusic-arm64-debug.apk fmusic-arm64-debug.apk.sha256 --clobber
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

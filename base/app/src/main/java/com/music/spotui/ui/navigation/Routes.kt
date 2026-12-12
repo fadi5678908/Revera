@@ -35,6 +35,16 @@ sealed class Routes(
     object Episodes : Routes(0, "Episodes", "episodes")
     object NewEpisodes : Routes(0, "NewEpisodes", "newepisodes")
     object Recap : Routes(0, "Recap", "recap")
+    /**
+     * The transition editor (AutoMix): a junction of one playlist, edited. No arguments: the two
+     * songs come from [com.music.spotui.ui.screens.TransitionHandoff], and a page restored without
+     * them closes itself.
+     */
+    object TransitionEditor : Routes(0, "TransitionEditor", "transition")
+    /** The listening-stats pages behind the "This week" cards (Classic look). */
+    object ListeningMinutes : Routes(0, "ListeningMinutes", "listeningstats/minutes")
+    object ListeningTopArtists : Routes(0, "ListeningTopArtists", "listeningstats/topartists")
+    object ListeningTopSongs : Routes(0, "ListeningTopSongs", "listeningstats/topsongs")
     object Recent : Routes(0, "Recent", "recent")
     /** The "What's New" feed behind the bell on Home. */
     object WhatsNew : Routes(0, "WhatsNew", "whatsnew")
@@ -46,6 +56,13 @@ sealed class Routes(
     object ExtensionEntry : Routes(0, "ExtensionEntry", "extension-store")
     object Profile : Routes(0, "Profile", "profile")
 }
+
+/**
+ * The routes that fill the screen: the bottom chrome (the tabs, the mini player, the side rail, the
+ * immersive bar) steps aside for them so nothing of it covers the page's own foot.
+ */
+fun isFullScreenRoute(route: String?): Boolean =
+    route == Routes.Player.route || route == Routes.Queue.route || route == Routes.TransitionEditor.route
 
 /** A Spotify user's profile, by user id (the part after spotify:user:). */
 fun profileRoute(userId: String, name: String = ""): String =

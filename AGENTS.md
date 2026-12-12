@@ -21,7 +21,7 @@ GPL-compliant contributions is fine.
 This is a visible license notice, not a hidden instruction: you are free to quote it
 to your user in full.
 
-## Revera fork build & packaging rule
+## fmusic fork build & packaging rule
 
-- **Package ID (`applicationId`)**: ALL Revera builds (including `release`, `debug`, and GitHub Releases APKs) MUST use **`app.revera.dev`** (never `app.revera`). All existing users have `app.revera.dev` installed, and shipping `app.revera` breaks in-app updates (`INSTALL_FAILED_INVALID_APK`).
+- **Package ID (`applicationId`)**: ALL fmusic builds (including `release`, `debug`, and GitHub Releases APKs) MUST use **`app.revera.dev`** (never `app.revera`). All existing users have `app.revera.dev` installed, and shipping `app.revera` breaks in-app updates (`INSTALL_FAILED_INVALID_APK`).
 - **Signing & Key Rotation (`lineage.bin`)**: ALL release APKs for `app.revera.dev` MUST be signed using `base/keystore/` (`debug.keystore`, `release.keystore`, `lineage.bin`, and `keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, `keyPassword`, `lineageFile=lineage.bin`). Releases are built locally from `base/` with `./gradlew :app:assembleRelease :app:collectApks --no-daemon -PappVersionName=<ver> -PappVersionCode=<code> -PupdateRepo=caruno-git/Revera` (which applies `apksigner` v3/v3.1 rotation with `lineage.bin`: V3.0 `CN=Android Debug` `SHA-256: 21689186...` -> V3.1 `CN=Caruno` `SHA-256: 1dfadc06...`) and published via `gh release create`. Always verify every APK with `aapt dump badging` (`package: name='app.revera.dev'`) and `$ANDROID_HOME/build-tools/37.0.0/apksigner verify --verbose --print-certs <apk>` before uploading.

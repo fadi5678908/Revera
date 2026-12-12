@@ -559,3 +559,33 @@ object SongPipPref {
         prefs(c).edit().putBoolean(KEY, value).apply()
     }
 }
+
+/**
+ * The transition animation: how the artwork of the player changes when the next song starts.
+ * It is only an animation — the sound is [TransitionPref]'s choice — and it sits beside it in the
+ * Transitions settings, so a listener can keep a plain crossfade and still get a moving cover.
+ */
+object CoverMotionPref {
+    private const val KEY = "cover_motion"
+
+    /** The animations the player knows. [SLIDE] is the one it always had (see PlayerScreen). */
+    enum class Mode(val wire: String) {
+        SLIDE("slide"),
+        FADE("fade"),
+        SMOOTH("smooth");
+
+        companion object {
+            fun of(wire: String): Mode = entries.firstOrNull { it.wire == wire } ?: SLIDE
+        }
+    }
+
+    var mode by androidx.compose.runtime.mutableStateOf(
+        Mode.of(prefs(com.music.spotui.di.Graph.app).getString(KEY, Mode.SLIDE.wire).orEmpty())
+    )
+        private set
+
+    fun set(c: Context, value: Mode) {
+        mode = value
+        prefs(c).edit().putString(KEY, value.wire).apply()
+    }
+}

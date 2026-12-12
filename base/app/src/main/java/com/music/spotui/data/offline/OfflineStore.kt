@@ -13,6 +13,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+/** The Download folder's name before the app was called fmusic: its songs are still read there. */
+private const val LEGACY_DIR_NAME = "Revera"
+
 /** A song kept for offline listening, in the app's private storage. */
 data class OfflineTrack(
     val trackId: String,
@@ -123,7 +126,26 @@ object OfflineStore {
 
     private val publicSongDir: File
         @Suppress("DEPRECATION")
-        get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Revera")
+        get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "fmusic")
+
+    /** Download/fmusic under the app's previous name: the folder is moved once, its files still read. */
+    private val legacyNamedDownloadDir: File
+        @Suppress("DEPRECATION")
+        get() = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            LEGACY_DIR_NAME)
+
+    /**
+     * The name on the Download folder changed with the app's: the songs already there are moved to
+     * the new one rather than left behind (only when the new folder does not exist yet, so a second
+     * launch never moves anything into a folder that already has songs of its own).
+     */
+    @Suppress("DEPRECATION")
+    fun migrateDownloadDir() {
+        runCatching {
+            val old = legacyNamedDownloadDir
+            if (old.isDirectory && !publicSongDir.exists()) old.renameTo(publicSongDir)
+        }
+    }
 
     private val legacyOrpheonDownloadDir: File
         @Suppress("DEPRECATION")
@@ -138,6 +160,7 @@ object OfflineStore {
     fun audioFile(t: OfflineTrack): File {
         if (!t.public) return File(audioDir, t.file)
         return File(publicSongDir, t.file).takeIf { it.isFile }
+            ?: File(legacyNamedDownloadDir, t.file).takeIf { it.isFile }
             ?: File(legacyOrpheonDownloadDir, t.file).takeIf { it.isFile }
             ?: File(legacyPublicSongDir, t.file)
     }
@@ -152,6 +175,7 @@ object OfflineStore {
     fun init(context: Context) {
         if (::root.isInitialized) return
         refreshPublicMode(context)
+        migrateDownloadDir()
         // Only the private store's files: a file in the Download folder must never be encrypted.
         val plain = load(File(context.filesDir, "offline")).filter { it.parentFile == audioDir }
         // Songs downloaded before encryption existed: encrypted once, in the background. One file at a

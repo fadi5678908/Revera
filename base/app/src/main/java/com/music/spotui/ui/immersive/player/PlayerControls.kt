@@ -1,6 +1,6 @@
 /*
  * Adapted from BitChord (https://github.com/kushagrasinghx/BitChord), GPL-3.0-or-later.
- * Modified for Myspoti / Revera.
+ * Modified for Myspoti / fmusic.
  */
 package com.music.spotui.ui.immersive.player
 

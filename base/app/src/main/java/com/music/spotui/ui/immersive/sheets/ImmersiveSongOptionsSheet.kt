@@ -83,6 +83,10 @@ fun ImmersiveSongOptionsSheet(
     currentPlaylistId: String? = null,
     /** The player's lyrics panel is open: the translation row works on the lyrics it shows. */
     lyricsOpen: Boolean = false,
+    // The song after this one in the list on screen, and the list itself: the transition editor
+    // opens on this junction (see TransitionHandoff).
+    nextSong: SongsModel? = null,
+    listUri: String = "",
 ) {
     if (song.url.removePrefix("catalog:").startsWith("ytmusic:track:")) {
         com.music.spotui.ui.components.YtmSongMenu(song, navController, onDismiss, nowPlaying, onOpenQueue, currentPlaylistId)
@@ -200,6 +204,13 @@ fun ImmersiveSongOptionsSheet(
                     toast(context.getString(R.string.download_notification_downloading))
                 }
                 onDismiss()
+            }
+        }
+        // A transition of its own for this song in this list (AutoMix reads it before planning).
+        if (listUri.isNotBlank() && !isRadio) {
+            ImmersiveSheetRow(Icons.Rounded.SwapHoriz, stringResource(R.string.transition_title)) {
+                onDismiss()
+                com.music.spotui.ui.screens.TransitionHandoff.open(navController, song, nextSong, listUri)
             }
         }
         ImmersiveSheetRow(Icons.Rounded.Radio, stringResource(R.string.context_menu_go_to_song_radio), enabled = hasId) {

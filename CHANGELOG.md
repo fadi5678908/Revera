@@ -4,13 +4,15 @@ Each release on GitHub shows its section below. The app shows it too when it off
 
 ## Unreleased
 
+- **Name**: the app is called **fmusic** everywhere it shows — the launcher label, About, the player's version line, notifications, shared images, the diagnostic report, the update note and the APK's own file name (`fmusic-arm64-debug.apk`). The Download folder for visible downloads moves from `Download/Revera` to `Download/fmusic`; the songs already there are moved with it, never left behind. The package id (`app.revera.dev`) is unchanged, so this build installs over the last one.
+
 - **Lossless only on Wi-Fi**: an optional playback switch in Classic and Immersive limits extension streaming to known compressed formats outside Wi-Fi, with Spotify fallback. Cached answers are checked again and the active extension stream is reopened when Wi-Fi disconnects. Local downloads are unaffected.
 
 - **Translations**: filled missing Russian interface and Wear OS strings, and translated labels for themes, wallpapers, account selection, full-screen lyrics and radio in other supported languages.
 
 - **Korean**: expanded the Korean translation across the Android app, playback notifications and Wear OS companion.
 
-- **Spotify playback recovery**: a failed native stream no longer claims it is still playing. When the web player acknowledges Next without moving, Revera retries the intended track only once before reloading the player.
+- **Spotify playback recovery**: a failed native stream no longer claims it is still playing. When the web player acknowledges Next without moving, fmusic retries the intended track only once before reloading the player.
 - **YouTube Music account**: select YTM for Android Home, library and search, with compact shelves, speed dial, pins, liked music and playlist actions. Streams play through its web player with native controls, background playback and lyrics timed to the actual media position.
 - **YTM downloads and radio**: download tracks and lists through installed download-source extensions, keep their YTM identity and play them locally. Online recommendations can follow single songs and downloads. **Continue after playlist** is a separate switch, off by default; playlist rows no longer include the doubled suggestions YTM returns below its own list. The queue filters use YTM's own choices.
 - **Immersive cover size**: adjust the regular cover with a slider capped at 45% of the previous full-screen expansion range, then use a separate **Full-screen cover art** switch. The regular size is kept when switching modes; labels use Immersive typography.
@@ -45,7 +47,7 @@ Each release on GitHub shows its section below. The app shows it too when it off
 - **Podcasts and audiobooks**: chapters, show navigation, progress and playback context now work consistently across Classic, Immersive and TV layouts.
 - **Liked Songs genres**: genre filters can be used while browsing and playing Liked Songs.
 - **Immersive lyrics**: fullscreen lyrics animate into and out of the player.
-- **Community**: updated every Revera Discord link to the current invite.
+- **Community**: updated every fmusic Discord link to the current invite.
 - **Playback**: Music no longer pauses by itself when a mirrored Spotify song starts unheard in the Web Player and Android sends a pause to our media session.
 
 ## 1.0.9
@@ -56,7 +58,7 @@ Each release on GitHub shows its section below. The app shows it too when it off
 
 ## 1.0.8
 
-- **Updates**: Revera now checks for updates on its own Forgejo and downloads APKs directly from the release server. Install this version over 1.0.7 to switch to the new source.
+- **Updates**: fmusic now checks for updates on its own Forgejo and downloads APKs directly from the release server. Install this version over 1.0.7 to switch to the new source.
 
 ## 1.0.7
 
@@ -110,9 +112,9 @@ Each release on GitHub shows its section below. The app shows it too when it off
 
 ## 1.0.6
 
-- **New Revera launcher icon**: vector **R** mark across all accent icon variants (`green`, `blue`, `orange`, `pink`, `purple`, monochrome, and Wear OS).
+- **New fmusic launcher icon**: vector **R** mark across all accent icon variants (`green`, `blue`, `orange`, `pink`, `purple`, monochrome, and Wear OS).
 - **Word-by-word inline lyrics**: live swept word-by-word fill directly in the player's lyric strip above the track title (with line-by-line fallback).
-- **Spotify Connect PC control**: fixed `next`, `previous`, `pause`, `resume`, and `seek` when transferring playback from Revera to a PC or remote Connect device.
+- **Spotify Connect PC control**: fixed `next`, `previous`, `pause`, `resume`, and `seek` when transferring playback from fmusic to a PC or remote Connect device.
 - **Mixed playlists**: local device files and Spotify tracks in the same playlist now stay in a unified queue and hand off cleanly between `LocalPlayer` and Spotify.
 - **Lyrics & BetterLyrics**: added **BetterLyrics** word-by-word provider, fixed Classic lyrics action bar wrapping on wide translations, and fixed empty/whitespace word lists hiding the active line.
 - **CDN failover & reliability**: penalized slow or failing Spotify CDN hosts so subsequent chunks/tracks stay on fast CDNs, added cold-start `library.contains` retry on `page ready`, online listen sync for downloaded Spotify tracks, `Music during calls` focus handling, and hardened badge signature verification.

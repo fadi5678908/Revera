@@ -1,5 +1,6 @@
 package com.music.spotui.ui.screens
 
+import com.music.spotui.data.preferences.CoverMotionPref
 import com.music.spotui.data.preferences.TransitionPref.Mode as TransitionMode
 import com.music.spotui.ui.theme.tone
 import com.music.spotui.ui.theme.AppText
@@ -858,6 +859,20 @@ private fun TransitionsRow() {
         // Any length from 1 to 12 s on a slider (it was four fixed choices).
         if (mode == TransitionMode.CROSSFADE) com.music.spotui.ui.components.CrossfadeSlider(
             com.music.spotui.ui.theme.AppAccent, AppText, AppMuted, Modifier.padding(top = 12.dp))
+        // The animation of the change itself, beside the sound: the covers can move even on a plain
+        // change with no mix. Slide is what the player always did.
+        Text(stringResource(R.string.settings_cover_motion_title), color = AppText, fontSize = 16.sp,
+            modifier = Modifier.padding(top = 18.dp))
+        Text(stringResource(R.string.settings_cover_motion_detail), color = AppMuted, fontSize = 12.sp,
+            modifier = Modifier.padding(top = 2.dp))
+        Row(
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 10.dp),
+        ) {
+            Chip(stringResource(R.string.settings_cover_motion_slide), CoverMotionPref.mode == CoverMotionPref.Mode.SLIDE) { CoverMotionPref.set(ctx, CoverMotionPref.Mode.SLIDE) }
+            Chip(stringResource(R.string.settings_cover_motion_fade), CoverMotionPref.mode == CoverMotionPref.Mode.FADE) { CoverMotionPref.set(ctx, CoverMotionPref.Mode.FADE) }
+            Chip(stringResource(R.string.settings_cover_motion_smooth), CoverMotionPref.mode == CoverMotionPref.Mode.SMOOTH) { CoverMotionPref.set(ctx, CoverMotionPref.Mode.SMOOTH) }
+        }
     }
     if (mode == TransitionMode.AUTOMIX) {
         // The data-plan transitions are the blend's own engine; the session DJ steers only the older planner.
@@ -1383,7 +1398,7 @@ private fun AboutRow() {
 internal fun shareDiagnosticReport(context: android.content.Context, file: java.io.File) {
     val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
         type = "text/plain"
-        putExtra(android.content.Intent.EXTRA_SUBJECT, "Revera diagnostic report")
+        putExtra(android.content.Intent.EXTRA_SUBJECT, "fmusic diagnostic report")
     }
     val uri = runCatching {
         androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
@@ -1393,7 +1408,7 @@ internal fun shareDiagnosticReport(context: android.content.Context, file: java.
         send.putExtra(android.content.Intent.EXTRA_STREAM, uri)
         send.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
     } else {
-        send.putExtra(android.content.Intent.EXTRA_TEXT, "Revera diagnostic report: ${file.absolutePath}")
+        send.putExtra(android.content.Intent.EXTRA_TEXT, "fmusic diagnostic report: ${file.absolutePath}")
     }
     context.startActivity(android.content.Intent.createChooser(send, null).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
 }

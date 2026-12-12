@@ -88,8 +88,7 @@ internal fun rememberTabNavigation(navController: NavController): TabNavigation 
     // Visibility follows the screen actually shown, not flags each screen sets.
     val navStack by navController.currentBackStackEntryAsState()
     val currentRoute = navStack?.destination?.route
-    val fullScreen = currentRoute == Routes.Player.route ||
-        currentRoute == Routes.Queue.route
+    val fullScreen = com.music.spotui.ui.navigation.isFullScreenRoute(currentRoute)
 
     // The tab the user is in, even on one of its sub-pages (album, artist...). Kept whether or
     // not the bar shows, so it survives the bar being hidden on the player.

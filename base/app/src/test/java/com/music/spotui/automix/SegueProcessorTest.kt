@@ -105,6 +105,19 @@ class SegueProcessorTest {
         assertEquals(1_500, MixPreparation.chainLeadMs(105_000_000, 103_500_000))
     }
 
+    @Test fun theLeadIsMeasuredAndTheChainsOwnPlaceIsLeftAlone() {
+        // The chain runs a quarter of a second ahead of the ear: reported, and the chain's own clock
+        // — what its buffers say — is not rewritten behind its back (that is what made the lanes lag
+        // behind the drawing).
+        val p = processor()
+        p.mark(60_250_000)
+        p.align(60_000_000)
+        assertEquals(250_000L, p.leadUs)
+        assertEquals(60_250_000L, p.positionUs)
+        run(p, floats(rate / 10, 0f))
+        assertEquals(60_350_000L, p.positionUs)
+    }
+
     @Test fun theChainAndThePlayerMustAgreeOnThePlace() {
         assertTrue(MixPreparation.placed(61_000_000, 60_000))
         assertTrue(MixPreparation.placed(60_000_000, 60_000))

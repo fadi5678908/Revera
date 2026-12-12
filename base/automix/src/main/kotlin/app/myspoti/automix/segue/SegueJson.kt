@@ -142,7 +142,16 @@ object SegueCodec {
             mapOf("side" to l.side.wire, "target" to l.target.wire, "unit" to l.unit.wire,
                 "knots" to l.knots.map { k -> listOf(k.t, k.valueMilli?.let { BigDecimal.valueOf(it, 3) }, k.form.wire) })
         })
-        put("gestures", p.gestures.map { mapOf("kind" to it.kind.wire, "atUs" to it.atUs, "units" to it.units) })
+        put("gestures", p.gestures.map { g ->
+            buildMap {
+                put("kind", g.kind.wire); put("atUs", g.atUs); put("units", g.units)
+                // Only a bounded repeat writes a count: a planner's own loop is endless, and leaves
+                // the plan's bytes (and so its fingerprint) exactly as they were.
+                if (g.count > 0) put("count", g.count)
+                if (g.share) put("share", true)
+                g.side?.let { put("side", it.wire) }
+            }
+        })
         p.echoUs?.let { put("echoUs", it) }
     }
 
@@ -175,7 +184,12 @@ object SegueCodec {
             list(root, "lanes").map(::readLane),
             list(root, "gestures").map { g ->
                 val m = g as? Map<*, *> ?: throw SegueFormatException("gesture is not an object")
-                SeguePlan.Gesture(enum(m, "kind", GestureKind.values()) { it.wire }, long(m, "atUs"), toInt(long(m, "units")))
+                SeguePlan.Gesture(
+                    enum(m, "kind", GestureKind.values()) { it.wire }, long(m, "atUs"), toInt(long(m, "units")),
+                    longOrNull(m, "count")?.let(::toInt) ?: 0,
+                    m["share"] == true,
+                    (m["side"] as? String)?.let { w -> LaneSide.entries.firstOrNull { it.wire == w } },
+                )
             },
             schema,
             longOrNull(root, "echoUs"),

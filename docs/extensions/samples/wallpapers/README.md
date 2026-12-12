@@ -1,6 +1,6 @@
 # Wallpapers
 
-Pictures and videos behind Revera's pages (Classic and Immersive looks).
+Pictures and videos behind fmusic's pages (Classic and Immersive looks).
 
 1. Install this extension (Settings, Extensions, Install from a file) and turn it on.
 2. Settings, Display, **Wallpaper**:

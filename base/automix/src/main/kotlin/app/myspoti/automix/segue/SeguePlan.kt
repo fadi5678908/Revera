@@ -42,7 +42,26 @@ data class SeguePlan(
     /** [valueMilli] is thousandths of the lane's unit; null is silence or neutrality (see [Target]). */
     data class Knot(val t: Int, val valueMilli: Long?, val form: KnotForm)
 
-    data class Gesture(val kind: GestureKind, val atUs: Long, val units: Int)
+    /**
+     * One gesture of the window. A [GestureKind.LOOP] holds [units] of a song at [atUs] and repeats
+     * them; [count] says how many passes it makes, 0 looping to the end of the window as the
+     * planner's own repeats do.
+     *
+     * [atUs] and [units] are places in the outgoing song — except when [share] is set, where they are
+     * millionths of the window from its start instead. A listener's own repeat is written that way:
+     * it marks a stretch of the *window*, and each song reads it in its own timeline, so it lands
+     * where it was drawn even after the window moves (the editor's cut, [MixWindow]'s retime) and
+     * the decks read it, each in its own timeline — the one [side] names, or both.
+     */
+    data class Gesture(
+        val kind: GestureKind,
+        val atUs: Long,
+        val units: Int,
+        val count: Int = 0,
+        val share: Boolean = false,
+        /** Which song a window-placed repeat holds; null (a planner's gesture) is the outgoing one. */
+        val side: LaneSide? = null,
+    )
 
     fun side(which: LaneSide): Side = if (which == LaneSide.OUTGOING) outgoing else incoming
     fun lanesOf(which: LaneSide): List<Lane> = lanes.filter { it.side == which }
@@ -118,6 +137,13 @@ enum class Target(val wire: String, val unit: SegueUnit, val nullMeaning: String
     SWEEP_HZ("sweepHz", SegueUnit.HZ, "filter open", SegueFormat.SWEEP_OPEN_HZ),
     SWEEP_PEAK("sweepPeak", SegueUnit.RATIO, "neutral", 1.0),
     RISE_HZ("riseHz", SegueUnit.HZ, "filter open", SegueFormat.RISE_OPEN_HZ),
+    /**
+     * How much of the middle of the stereo image is taken out, 0 … 1: the words sit there in nearly
+     * every mix, so a ratio of 1 leaves the sides (what is left of the voices is what was doubled
+     * wide). Not source separation — the stereo image's own centre — but a real cut of the voices,
+     * where [BAND_CORE] was a bell around one frequency.
+     */
+    VOCAL_SPLIT("vocalSplit", SegueUnit.RATIO, "neutral", 0.0),
     SEND_ROOM("sendRoom", SegueUnit.RATIO, "no send", 0.0),
     SEND_ECHO("sendEcho", SegueUnit.RATIO, "no send", 0.0),
 }
