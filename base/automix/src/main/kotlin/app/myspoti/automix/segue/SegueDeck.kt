@@ -112,11 +112,11 @@ class SegueDeck(
      * passes of a repeat replayed so far, and the depth of the voices' cut in that block. Read from
      * another thread than the audio one, so plain and volatile enough for a number that only grows.
      */
-    @Volatile internal var lastAtUs = 0L
+    @Volatile var lastAtUs = 0L
         private set
-    @Volatile internal var passes = 0
+    @Volatile var passes = 0
         private set
-    @Volatile internal var voiceNow = 0.0
+    @Volatile var voiceNow = 0.0
         private set
 
     /** Whether this side plays a gesture: a repeat in the window, on this song or on both. */
