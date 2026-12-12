@@ -5,7 +5,7 @@
  * src/js/resources/{set-constant,json-prune}.js.
  * YouTube Music rules: https://github.com/uBlockOrigin/uAssets,
  * commit e26af4e02e73b46bf6ef51219398ca77232a219d, filters/filters.txt:35-40.
- * Modified for Revera, 2026: a standalone, document-start adapter limited to the
+ * Modified for fmusic, 2026: a standalone, document-start adapter limited to the
  * music.youtube.com player. No extension APIs, remote scripts or media-host blocking.
  */
 (() => {

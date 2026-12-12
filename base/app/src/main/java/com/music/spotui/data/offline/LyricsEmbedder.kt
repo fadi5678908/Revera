@@ -59,7 +59,7 @@ object LyricsEmbedder {
     /** One file rewritten at a time: a whole file in memory is fine once, not three times. */
     private val embedMutex = Mutex()
 
-    /** Standard fields shown by MediaStore and players outside Revera. */
+    /** Standard fields shown by MediaStore and players outside fmusic. */
     data class TrackMetadata(val title: String, val artist: String, val album: String) {
         val entries: List<Pair<String, String>> get() = listOf(
             "TITLE" to title, "ARTIST" to artist, "ALBUM" to album,
@@ -165,7 +165,7 @@ object LyricsEmbedder {
             pos += 4 + size
         }
         // Existing comments, minus LYRICS; the vendor string is kept as read.
-        var vendor = "Revera".toByteArray(Charsets.UTF_8)
+        var vendor = "fmusic".toByteArray(Charsets.UTF_8)
         val kept = ArrayList<Pair<String, String>>()
         val newTags = metadata?.entries.orEmpty()
         val replaceLyrics = lrc.isNotBlank()

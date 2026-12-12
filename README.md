@@ -1,19 +1,19 @@
-# Revera
+# fmusic
 
-Revera is an independent community fork of Orpheon / Myspoti. Original credits and GPL-3.0 licensing are preserved.
+fmusic is an independent community fork of Orpheon / Myspoti. Original credits and GPL-3.0 licensing are preserved.
 
 This is the **caruno-git fork** of [kota-zo/Orpheon](https://github.com/kota-zo/Orpheon), formerly Myspoti. Original authorship and GPL-3.0 notices are retained.
 
 Download this fork from [our releases](https://revera.caruno.wtf/carunodev/Revera/releases/latest). Report fork-specific bugs in [our issues](https://github.com/caruno-git/Revera/issues).
 
-[![Download latest](https://img.shields.io/badge/Revera-download_latest-blue)](https://revera.caruno.wtf/carunodev/Revera/releases/latest)
+[![Download latest](https://img.shields.io/badge/fmusic-download_latest-blue)](https://revera.caruno.wtf/carunodev/Revera/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/github/license/caruno-git/Revera)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/TtxSAvhUc)
 
 **A music player for Android, Android TV and Wear OS.** Use Spotify, or choose YouTube Music in the Android app for its Home, library and web playback. Offline downloads come from extensions you install; service-specific features depend on the selected account.
 
 <p align="center">
-  <img src="docs/screenshots/banner.jpg" alt="Revera in its two looks: the Immersive home and player, the Classic player and an artist page" width="100%">
+  <img src="docs/screenshots/banner.jpg" alt="fmusic in its two looks: the Immersive home and player, the Classic player and an artist page" width="100%">
 </p>
 
 <p align="center">
@@ -23,25 +23,25 @@ Download this fork from [our releases](https://revera.caruno.wtf/carunodev/Rever
 <p align="center"><sub>The Immersive look comes from <a href="https://github.com/kushagrasinghx/BitChord">BitChord</a>: see <a href="#bitchord">Credits</a>.</sub></p>
 
 
-## Why Revera
+## Why fmusic
 
 ### ⬇️ Offline downloads, through extensions
-Revera has no download source of its own. Install a **download-source extension** (Settings, Extensions) and you can download a song, an album, a playlist or all your Liked Songs, and listen with no connection: on the plane, in the metro, with no data. The extension decides where the files come from and in which formats (FLAC, M4A or MP3); Revera keeps them encrypted on your phone, refuses a file that is not the song's length, and keeps downloaded playlists in step: songs you add on Spotify download by themselves.
+fmusic has no download source of its own. Install a **download-source extension** (Settings, Extensions) and you can download a song, an album, a playlist or all your Liked Songs, and listen with no connection: on the plane, in the metro, with no data. The extension decides where the files come from and in which formats (FLAC, M4A or MP3); fmusic keeps them encrypted on your phone, refuses a file that is not the song's length, and keeps downloaded playlists in step: songs you add on Spotify download by themselves.
 
 ### ✨ And everything you expect from Spotify, and more
 Your home, search, library, playlists, podcasts, Spotify Connect and Android Auto, plus **word-by-word lyrics** and **song meanings from Genius**.
 
 ## What is it?
 
-Revera is an Android music app that you install yourself. Spotify accounts sign in on Spotify's own login page; YouTube Music uses Google's own page. The sections below describe Spotify features unless YouTube Music is named explicitly. A free Spotify account is enough.
+fmusic is an Android music app that you install yourself. Spotify accounts sign in on Spotify's own login page; YouTube Music uses Google's own page. The sections below describe Spotify features unless YouTube Music is named explicitly. A free Spotify account is enough.
 
-For Spotify account playback, the official Spotify Web Player plays the music, hidden inside the app, with your phone's DRM. Revera draws its own screens on top and drives it. Your plays are reported to Spotify exactly as in a browser: they count for the artists, in your history and in your Wrapped.
+For Spotify account playback, the official Spotify Web Player plays the music, hidden inside the app, with your phone's DRM. fmusic draws its own screens on top and drives it. Your plays are reported to Spotify exactly as in a browser: they count for the artists, in your history and in your Wrapped.
 
 ## YouTube Music
 
 Choose **Settings → Accounts → Music account → YouTube Music** and sign in on Google's own page. Home and Your Library then use that account: compact shelves, speed dial and pins, liked music, albums and playlists. Likes, dislikes and playlist changes are sent to YouTube Music. Switching the music account does not copy likes or playlists between services.
 
-Tracks stream through YouTube Music's web player inside Revera. The native queue, transport controls and lyrics follow its playback; the page stays active while music plays in the background. To keep music playing after removing Revera from recent apps, enable **Continue playing after closing the app** in Playback settings.
+Tracks stream through YouTube Music's web player inside fmusic. The native queue, transport controls and lyrics follow its playback; the page stays active while music plays in the background. To keep music playing after removing fmusic from recent apps, enable **Continue playing after closing the app** in Playback settings.
 
 With **Autoplay** on, single tracks and downloaded YTM songs can load similar tracks when online. **Continue after playlist** is a separate Playback switch, off by default. Recommendations stay outside the playlist itself; the playlist ends at its own last entry. YTM queue filters use the service's own recommendations.
 
@@ -57,13 +57,13 @@ For this fork, download updates from [our releases](https://revera.caruno.wtf/ca
 
 This fork publishes **ARM64 (`ARMv8`)**, **32-bit (`ARMv7`)**, **universal**, and **Android TV (`TV`)** APKs.
 
-For Obtainium, open **Add app** and enter `https://revera.caruno.wtf/carunodev/Revera`. Under **Override source**, select **Forgejo (Codeberg)**, then pick `ARMv8` (64-bit) or `ARMv7` (32-bit). If you previously added Revera from GitHub, replace that source in Obtainium; you do not need to uninstall Revera.
+For Obtainium, open **Add app** and enter `https://revera.caruno.wtf/carunodev/Revera`. Under **Override source**, select **Forgejo (Codeberg)**, then pick `ARMv8` (64-bit) or `ARMv7` (32-bit). If you previously added fmusic from GitHub, replace that source in Obtainium; you do not need to uninstall fmusic.
 
 ## What you get
 
 **Listening**
 - Spotify Home, search, Browse, New releases, Your Library with folders, artist, album, playlist and profile pages; or YouTube Music Home, library, search, albums and playlists when it is selected.
-- Pick any song: shuffle (Spotify's, or Revera's own that plays every song once before any repeats), Smart Shuffle, the queue (drag to reorder), repeat (all, the song for good, the song once), crossfade, sleep timer.
+- Pick any song: shuffle (Spotify's, or fmusic's own that plays every song once before any repeats), Smart Shuffle, the queue (drag to reorder), repeat (all, the song for good, the song once), crossfade, sleep timer.
 - For extension, downloaded and device songs: a 10-band **equalizer** with presets, playback speed and skip silence; **Stats for nerds** shows the codec, sample rate, bit depth, bitrate and output of what plays.
 - Podcasts and audiobooks, with their own player (speed, ±15 s, mark as played).
 - Spotify Connect, Jam, Bluetooth with your headphones' name, lock screen, notification, widget and Android Auto.
@@ -80,7 +80,7 @@ For Obtainium, open **Add app** and enter `https://revera.caruno.wtf/carunodev/R
 
 **Offline**
 - With a download-source extension installed: download songs, albums, playlists and Liked Songs, in the formats the extension offers (or re-encoded to small AAC on the phone).
-- Private downloads are encrypted and stay in Revera; the visible-files setting saves files in Download/Revera. Downloaded lists can stay in step with the selected service, including YTM playlists.
+- Private downloads are encrypted and stay in fmusic; the visible-files setting saves files in Download/fmusic. Downloaded lists can stay in step with the selected service, including YTM playlists.
 - Your local audio files too.
 
 **Extensions**
@@ -131,17 +131,17 @@ Two looks, switched in Settings, Display.
 
 ## Questions
 
-**Is it safe for my account?** Revera uses the services' own sign-in pages and web players. Spotify Connect ad muting and a YTM player-response ad filter are included; the YTM filter's sources and licenses are listed in THIRD_PARTY_NOTICES.md. Ad filtering may conflict with service terms; see the disclaimer below.
+**Is it safe for my account?** fmusic uses the services' own sign-in pages and web players. Spotify Connect ad muting and a YTM player-response ad filter are included; the YTM filter's sources and licenses are listed in THIRD_PARTY_NOTICES.md. Ad filtering may conflict with service terms; see the disclaimer below.
 
 **"Spotify refused to play this"?** Some new or free accounts get refused by Spotify. Settings → **Export a diagnostic report** and attach it to an [issue](https://github.com/caruno-git/Revera/issues): it holds the app's recent log (what Spotify answered) and your phone's model, never your password or your login tokens.
 
-**Do downloads count in my Wrapped?** They always count in Revera's own recap. A downloaded song plays only from the phone: it is not played on Spotify and nothing is reported. Streamed songs count as usual.
+**Do downloads count in my Wrapped?** They always count in fmusic's own recap. A downloaded song plays only from the phone: it is not played on Spotify and nothing is reported. Streamed songs count as usual.
 
 **What leaves my phone?** Account streams and account actions go to the selected service (Spotify or YouTube Music); matching a YTM download to Spotify may also query its catalogue. Lyrics are looked up on lyrics sites, song meanings on Genius, translations on Google Translate, and downloads on the hosts your download-source extension names (shown before you install it). Live Radio, once turned on, searches [Radio Browser](https://www.radio-browser.info) and loads each station's logo and stream from that station's own server. Nothing is sent to the developer.
 
 ## Not included
 
-- No DRM circumvention, and no Spotify audio download: offline songs come from the download-source extension you install, and a song it has no file for is marked unavailable. Revera ships no download source of its own.
+- No DRM circumvention, and no Spotify audio download: offline songs come from the download-source extension you install, and a song it has no file for is marked unavailable. fmusic ships no download source of its own.
 - No ad is ever marked as heard.
 
 ## Disclaimer
@@ -152,7 +152,7 @@ Not affiliated with or endorsed by Spotify. Spotify is a trademark of Spotify AB
 
 ## Support
 
-Join the [Revera Discord](https://discord.gg/TtxSAvhUc). Bugs and requests: [Revera issues](https://github.com/caruno-git/Revera/issues).
+Join the [fmusic Discord](https://discord.gg/TtxSAvhUc). Bugs and requests: [fmusic issues](https://github.com/caruno-git/Revera/issues).
 
 ## For developers
 
@@ -213,7 +213,7 @@ Full notices: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
 
 ## License
 
-GPL-3.0. If you reuse this code, you must credit Myspoti (https://github.com/kota-zo/myspoti), Orpheon and Revera, keep the license notices and
+GPL-3.0. If you reuse this code, you must credit Myspoti (https://github.com/kota-zo/myspoti), Orpheon and fmusic, keep the license notices and
 publish your complete source under GPL-3.0. Closed-source or uncredited copies are
 violations and will be reported to the hosting platform (DMCA takedown). See also
 [`AGENTS.md`](AGENTS.md).

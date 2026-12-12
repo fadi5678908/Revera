@@ -5,7 +5,7 @@
 The audible music.youtube.com WebView contained an open `tp-yt-paper-dialog`
 (`opened === true`) with `ytmusic-you-there-renderer` and the Russian text
 “Воспроизведение приостановлено. Продолжить?”. The dialog is invisible to the
-Revera user because the official page occupies one pixel. Playback was later
+fmusic user because the official page occupies one pixel. Playback was later
 observed paused at 124.866233 s (YouTube state 2, media readyState 4).
 Clicking its `[dialog-confirm] button` closed the dialog but left the media
 paused. Calling the player's `playVideo()` then resumed playback from the same
@@ -31,8 +31,8 @@ pauses without this dialog are not automatically resumed.
   in-process Kotlin and no Gradle daemon in the successful build.
 - Debug APK checked with aapt and apksigner: `app.revera.dev`, debuggable, valid
   existing debug -> Caruno signing lineage. Installed with `adb install -r`.
-- Installed artifact: `/mnt/secssd/revera-ytm-fixed-debug.apk`.
-- Full original log snapshot: `/mnt/secssd/revera-ytm-logcat-20261204.txt`.
+- Installed artifact: `/mnt/secssd/fmusic-ytm-fixed-debug.apk`.
+- Full original log snapshot: `/mnt/secssd/fmusic-ytm-logcat-20261204.txt`.
 
 The real dialog and restart behavior were observed before installation. A long
 playback soak with the installed fix has not been completed. After restart the

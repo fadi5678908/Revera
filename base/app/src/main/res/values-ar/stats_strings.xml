@@ -27,18 +27,18 @@
     <string name="stats_open_artist">افتح الفنان</string>
     <string name="stats_play_song">تشغيل</string>
     <string name="stats_info_title">إحصائيات الاستماع</string>
-    <string name="stats_info_body">يمتد هذا الأسبوع من يومه الأول إلى اليوم، كما يحدده تقويمك.\n\nالدقائق من كل ما شغّله Revera على هذا الهاتف: Spotify والتنزيلات والملفات المحلية. أما أفضل الفنانين والأغاني فهي ترتيب Spotify لاستماع الحساب الأخير على كل الأجهزة؛ وSpotify لا يشارك عدد مرات التشغيل ولا الدقائق. وتُظهر الأسهم أين تحرّك الفنان منذ أن حفظ التطبيق قائمة العشرة الأوائل للأسبوع الماضي.</string>
+    <string name="stats_info_body">يمتد هذا الأسبوع من يومه الأول إلى اليوم، كما يحدده تقويمك.\n\nالدقائق من كل ما شغّله fmusic على هذا الهاتف: Spotify والتنزيلات والملفات المحلية. أما أفضل الفنانين والأغاني فهي ترتيب Spotify لاستماع الحساب الأخير على كل الأجهزة؛ وSpotify لا يشارك عدد مرات التشغيل ولا الدقائق. وتُظهر الأسهم أين تحرّك الفنان منذ أن حفظ التطبيق قائمة العشرة الأوائل للأسبوع الماضي.</string>
     <string name="stats_home_detail">دقائقك وأفضل فنانيك وأغانيك هذا الأسبوع</string>
     <string name="stats_listening_note">الدقائق محسوبة على هذا الهاتف. وأفضل الفنانين والأغاني بترتيب Spotify لاستماع الحساب الأخير.</string>
     <string name="stats_headline_you_listened">استمعت إلى</string>
     <string name="stats_headline_artists">%1$d فنانًا هذا الأسبوع</string>
     <string name="stats_headline_songs">%1$d أغنية هذا الأسبوع</string>
     <string name="stats_headline_minutes">%1$d دقيقة هذا الأسبوع</string>
-    <string name="stats_share_header">إحصائيات استماعي على Revera</string>
+    <string name="stats_share_header">إحصائيات استماعي على fmusic</string>
     <string name="stats_share_minutes">%1$d دقيقة هذا الأسبوع</string>
     <string name="stats_share_top_artist">أفضل فنان: %1$s</string>
     <string name="stats_share_top_song">أفضل أغنية: %1$s</string>
-    <string name="stats_local_note">يحسب كل ما شُغّل في Revera على هذا الهاتف (Spotify والتنزيلات والملفات المحلية). ويبقى هنا ولا يُرسل إلى Spotify أبدًا.</string>
+    <string name="stats_local_note">يحسب كل ما شُغّل في fmusic على هذا الهاتف (Spotify والتنزيلات والملفات المحلية). ويبقى هنا ولا يُرسل إلى Spotify أبدًا.</string>
 
     <plurals name="stats_weeks_in_top">
         <item quantity="zero">لا أسابيع في العشرة الأوائل</item>

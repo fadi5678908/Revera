@@ -18,7 +18,7 @@ dependencyResolutionManagement {
         maven(url = "https://jitpack.io")
     }
 }
-// The generator only creates source files for NewPipe's development workflow. Revera vendors
+// The generator only creates source files for NewPipe's development workflow. fmusic vendors
 // the generated parser source used by the extractor, so it is not part of this composite build.
 include("extractor")
 rootProject.name = "NewPipeExtractor"

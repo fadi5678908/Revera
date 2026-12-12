@@ -138,14 +138,19 @@ jobs:
         run: |
           tag=debug-build
           if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" --title "Debug build (latest)" --prerelease \
+            gh release create "$tag" --title "fmusic — debug build (latest)" --prerelease \
               --notes "The debug APK of the last commit: install it on the phone to try the app. Replaced on every build."
           fi
-          cp app/build/outputs/apk/debug/*.apk revera-arm64-debug.apk
+          # An APK left under the app's previous name (revera-…): deleted, so the page never
+          # offers a stale file beside the current one.
+          gh release view "$tag" --json assets --jq '.assets[].name' \
+            | grep -v -e '^fmusic-arm64-debug\.apk$' -e '^fmusic-arm64-debug\.apk\.sha256$' \
+            | while read -r stale; do gh release delete-asset "$tag" "$stale" --yes || true; done || true
+          cp app/build/outputs/apk/debug/*.apk fmusic-arm64-debug.apk
           # The exact size and checksum beside it: a download can be checked instead of guessed at.
-          sha256sum revera-arm64-debug.apk > revera-arm64-debug.apk.sha256
-          stat -c '%s bytes' revera-arm64-debug.apk >> revera-arm64-debug.apk.sha256
-          gh release upload "$tag" revera-arm64-debug.apk revera-arm64-debug.apk.sha256 --clobber
+          sha256sum fmusic-arm64-debug.apk > fmusic-arm64-debug.apk.sha256
+          stat -c '%s bytes' fmusic-arm64-debug.apk >> fmusic-arm64-debug.apk.sha256
+          gh release upload "$tag" fmusic-arm64-debug.apk fmusic-arm64-debug.apk.sha256 --clobber
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

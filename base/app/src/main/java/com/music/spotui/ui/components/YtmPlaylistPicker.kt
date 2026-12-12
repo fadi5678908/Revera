@@ -68,16 +68,16 @@ fun YtmPlaylistPicker(song: SongsModel, onDismiss: () -> Unit) {
                 ImmersiveSheetRow(if (selected == true) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline,
                     pl.title, enabled = !busy && selected != null && (if (selected == true) pl.canRemove else pl.canAdd)) {
                     val add = selected != true
-                    android.util.Log.d("ReveraYtmActions", "playlist action add=$add video=${uri.substringAfterLast(':')} playlist=${pl.id}")
+                    android.util.Log.d("fmusicYtmActions", "playlist action add=$add video=${uri.substringAfterLast(':')} playlist=${pl.id}")
                     busy = true
                     MyspotiRuntime.scope.launch {
                         try {
                             YtmRuntime.account.actions.inPlaylist(uri, pl, add)
-                            android.util.Log.d("ReveraYtmActions", "playlist action completed add=$add playlist=${pl.id}")
+                            android.util.Log.d("fmusicYtmActions", "playlist action completed add=$add playlist=${pl.id}")
                             request++
                         } catch (e: CancellationException) { throw e }
                         catch (e: Exception) {
-                            android.util.Log.w("ReveraYtmActions", "playlist action failed: ${e.javaClass.simpleName}")
+                            android.util.Log.w("fmusicYtmActions", "playlist action failed: ${e.javaClass.simpleName}")
                             Toast.makeText(context, R.string.playlist_change_refused, Toast.LENGTH_SHORT).show()
                         }
                         finally { busy = false }

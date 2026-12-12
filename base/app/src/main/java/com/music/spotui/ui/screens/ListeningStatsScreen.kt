@@ -94,7 +94,7 @@ import kotlinx.coroutines.withContext
  * them ("Top artists", "Top songs") and the minutes page. Classic look only: the Immersive one
  * keeps its own recap (ImmersiveRecapScreen).
  *
- * Where the numbers come from: the minutes are ListenHistory's own count of what Revera played
+ * Where the numbers come from: the minutes are ListenHistory's own count of what fmusic played
  * on this phone this week. Top artists and songs are Spotify's ranking of the account's recent
  * listening (userTopContent, its nearest window); Spotify shares no play counts or minutes.
  * TopRankWeeks keeps each week's top 10, which is what the ▲/▼ and "N weeks in top 10" read.
