@@ -36,36 +36,26 @@ class SegueProcessor : BaseAudioProcessor() {
     @Volatile var marked = false
         private set
 
-    /** The last place the sink named, before it was corrected: see [align]. */
+    /** The last place the sink named, and the player's own at the same moment: [align]'s two numbers. */
     @Volatile private var sinkUs = 0L
 
     /**
-     * What the sink's places are out by. A player that starts a song from an entry point of its
-     * own (an AutoMix deck, which opens at the song's mix-in less its run-up) has its buffers
-     * timed from a zero that is not the song's: read as they are, every lane lands minutes from
-     * where it was drawn — a repeat at 0:00 of the transition, a voices' cut nowhere — and the
-     * chain's idea of the place never agrees with the player's, so the plan is never armed at all
-     * and the pair falls back on the plain faders. Learnt against the player's own position, and
-     * zero whenever the two already agree (the ordinary case: nothing changes).
+     * How far the chain is from the player's own position, measured once a tick: the player's buffer
+     * (a second at most) plus whatever the sink's timestamps are measured from. Reported, never
+     * applied: the chain's own clock — the sink's mark of each buffer, advanced as the buffers come —
+     * is the one the lanes are read against, and resetting it from another thread only made the
+     * automation lag behind the drawing.
      */
-    @Volatile private var baseErrorUs = 0L
-
-    /** A chain further ahead of what is heard than this has its zero somewhere else. */
-    private val maxLeadUs = 2_500_000L
+    @Volatile var leadUs = 0L
+        private set
 
     /** From [SegueSink], on the playback thread, ahead of the buffer it describes. */
-    fun mark(sourceUs: Long) { sinkUs = sourceUs; positionUs = sourceUs - baseErrorUs; marked = true }
+    fun mark(sourceUs: Long) { sinkUs = sourceUs; positionUs = sourceUs; marked = true }
 
-    /**
-     * The player's own position (microseconds) once it is playing: the chain runs ahead of what is
-     * heard by the player's buffer, which is a second at most, so a place further off than that is
-     * the sink's zero, not a lead — corrected here so the lanes and the player agree.
-     */
+    /** Measures the chain against the player's own position. Changes nothing it does not own. */
     fun align(playerPositionUs: Long) {
         if (!marked || playerPositionUs <= 0) return
-        val lead = sinkUs - playerPositionUs
-        baseErrorUs = if (lead > maxLeadUs || lead < -maxLeadUs) lead else 0L
-        positionUs = sinkUs - baseErrorUs
+        leadUs = sinkUs - playerPositionUs
     }
 
     fun arm(plan: SeguePlan, side: LaneSide) {
@@ -141,7 +131,7 @@ class SegueProcessor : BaseAudioProcessor() {
         if (holding && d.holdSettled) { armed = null; holding = false }
     }
 
-    override fun onReset() { deck = null; deckOf = null; armed = null; holding = false; marked = false; positionUs = 0; sinkUs = 0; baseErrorUs = 0 }
+    override fun onReset() { deck = null; deckOf = null; armed = null; holding = false; marked = false; positionUs = 0; sinkUs = 0; leadUs = 0 }
 }
 
 /** Tells the [SegueProcessor] at the head of the chain where each buffer sits in the song. */

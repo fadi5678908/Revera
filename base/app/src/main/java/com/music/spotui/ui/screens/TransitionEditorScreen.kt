@@ -176,6 +176,8 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
 
     var scrub by remember { mutableStateOf(0f) }
     var previewing by remember { mutableStateOf(false) }
+    /** Where the preview's song was started from (seconds of the first song): the playhead's zero. */
+    var previewFrom by remember { mutableStateOf(0.0) }
 
     val analysisA by rememberAnalysis(a.url)
     val analysisB by rememberAnalysis(b?.url)
@@ -271,6 +273,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
             contextUri = contextUri,
             startMs = (from * 1000).toLong(),
         )
+        previewFrom = from
         previewing = true
     }
 
@@ -289,22 +292,25 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
         }
     }
 
-    // The playhead walks the window while the preview plays it.
+    // The playhead is the player's own position, not a clock of its own: what a line is drawn
+    // against is then exactly what is heard, and a change that seems to land late cannot be the
+    // playhead's own drift (a free-running clock started at the tap is a second or two off the
+    // sound by the time the deck has prepared).
     LaunchedEffect(previewing) {
         if (!previewing) {
             scrub = 0f
             return@LaunchedEffect
         }
-        delay((previewLead * 1000).toLong())
-        val steps = (windowSec * 30).toInt().coerceIn(30, 3600)
-        for (i in 0..steps) {
-            scrub = i.toFloat() / steps
+        while (previewing) {
+            val pos = runCatching { com.music.spotui.di.LocalPlayer.position() / 1000.0 }.getOrDefault(previewFrom)
+            scrub = ((pos - previewFrom) / windowSec).coerceIn(0.0, 1.0).toFloat()
+            // A little past the window: a mix that lands on the next downbeat must not be cut.
+            if (pos - previewFrom > windowSec + 3.0) break
+            if (!com.music.spotui.di.LocalPlayer.active.value) break
             delay(33)
         }
         scrub = 0f
-        // A little past the window: a mix that lands on the next downbeat must not be cut.
-        delay(3_000)
-        stopPreview()
+        if (previewing) stopPreview()
     }
 
     Column(Modifier.fillMaxSize().background(Page).systemBarsPadding().navigationBarsPadding()) {

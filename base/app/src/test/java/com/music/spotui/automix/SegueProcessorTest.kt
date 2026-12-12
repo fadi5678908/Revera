@@ -105,20 +105,17 @@ class SegueProcessorTest {
         assertEquals(1_500, MixPreparation.chainLeadMs(105_000_000, 103_500_000))
     }
 
-    @Test fun aPlaceMeasuredFromAnotherZeroIsCorrectedToThePlayersOwn() {
-        // A deck that opens at 2:30 of its song: the sink's buffers are timed from the stream's own
-        // zero, so its places read 0:00 while the song is at 2:30 — a minute and a half out.
+    @Test fun theLeadIsMeasuredAndTheChainsOwnPlaceIsLeftAlone() {
+        // The chain runs a quarter of a second ahead of the ear: reported, and the chain's own clock
+        // — what its buffers say — is not rewritten behind its back (that is what made the lanes lag
+        // behind the drawing).
         val p = processor()
-        p.mark(0)                       // the sink's first buffer after the seek
-        p.align(150_000_000)            // the player says 2:30
-        assertEquals(150_000_000, p.positionUs)
-        p.mark(200_000)                 // a tenth of a second later in the stream
-        assertEquals(150_200_000, p.positionUs)
-        // And the ordinary case changes nothing: the chain a quarter of a second ahead of the ear.
-        val q = processor()
-        q.mark(60_250_000)
-        q.align(60_000_000)
-        assertEquals(60_250_000, q.positionUs)
+        p.mark(60_250_000)
+        p.align(60_000_000)
+        assertEquals(250_000L, p.leadUs)
+        assertEquals(60_250_000L, p.positionUs)
+        run(p, floats(rate / 10, 0f))
+        assertEquals(60_350_000L, p.positionUs)
     }
 
     @Test fun theChainAndThePlayerMustAgreeOnThePlace() {

@@ -752,12 +752,20 @@ object LocalPlayer {
                 val plan = run.plan.segue
                 val sa = segueStages[run.a ?: p]
                 val sb = segueStages[run.deck]
+                // [Δ] is the one number that matters: the chain's idea of the place against its
+                // player's own. Zero means the automation sits on the sample it was drawn on; a
+                // steady number is the player's buffer; a number that moves is the drift itself.
+                val a = run.a ?: p
                 com.music.spotui.automix.AutoMix.journal(String.format(java.util.Locale.ROOT,
-                    "chain: A %s at %.1f s (window %.1f s), %d pass, voices %.2f | B %s at %.1f s (entry %.1f s), %d pass, voices %.2f",
+                    "chain: A %s at %.1f s (window %.1f s) Δ %+d ms, %d pass, voices %.2f | B %s at %.1f s (entry %.1f s) Δ %+d ms, %d pass, voices %.2f",
                     sa?.armedSummary() ?: "no stage", (sa?.atUs ?: 0L) / 1000.0,
-                    (plan?.outgoing?.anchorUs ?: 0L) / 1000.0, sa?.passes ?: 0, sa?.voiceDepth ?: 0.0,
+                    (plan?.outgoing?.anchorUs ?: 0L) / 1000.0,
+                    (sa?.atUs ?: 0L) / 1000 - a.currentPosition,
+                    sa?.passes ?: 0, sa?.voiceDepth ?: 0.0,
                     sb?.armedSummary() ?: "no stage", (sb?.atUs ?: 0L) / 1000.0,
-                    (plan?.incoming?.anchorUs ?: 0L) / 1000.0, sb?.passes ?: 0, sb?.voiceDepth ?: 0.0))
+                    (plan?.incoming?.anchorUs ?: 0L) / 1000.0,
+                    (sb?.atUs ?: 0L) / 1000 - run.deck.currentPosition,
+                    sb?.passes ?: 0, sb?.voiceDepth ?: 0.0))
             }
         }
         if (m != null && m.state >= MixState.MIXING) return mixing(m)
