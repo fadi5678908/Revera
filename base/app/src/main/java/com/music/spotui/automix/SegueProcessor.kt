@@ -24,6 +24,8 @@ import java.nio.ByteOrder
 class SegueProcessor : BaseAudioProcessor() {
     private class Armed(val plan: SeguePlan, val side: LaneSide)
 
+    private companion object { val NEXT = java.util.concurrent.atomic.AtomicInteger(1) }
+
     @Volatile private var armed: Armed? = null
     @Volatile private var holding = false
     private var deck: SegueDeck? = null
@@ -88,8 +90,11 @@ class SegueProcessor : BaseAudioProcessor() {
     @Volatile var atUs = 0L
         private set
 
+    /** Which stage this is: two players sharing one would show here as the same id twice. */
+    val id: Int = NEXT.getAndIncrement()
+
     fun armedSummary(): String = if (armed == null) "unarmed" else
-        "${if (armed?.side == LaneSide.OUTGOING) "A" else "B"} $armedGestures repeat(s) $armedVoices voice cut(s)"
+        "#$id ${if (armed?.side == LaneSide.OUTGOING) "A" else "B"} $armedGestures repeat(s) $armedVoices voice cut(s)"
 
 
     override fun onConfigure(format: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {

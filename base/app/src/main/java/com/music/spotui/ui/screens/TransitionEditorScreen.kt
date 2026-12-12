@@ -283,6 +283,17 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
         MixEdits.hear(contextUri, a.url, null)
         runCatching { com.music.spotui.di.LocalPlayer.autoMixSettingsChanged() }
         previewing = false
+        // What the sound did while the preview played, said out loud: the engine's own numbers for
+        // the mix — whether the deck was armed, how far its two chains are from their players, how
+        // many repeat passes were replayed and how deep the voices' cut went. A popup on the page
+        // is read and quoted; a grey line at the foot of a long page is not.
+        val lines = com.music.spotui.automix.AutoMix.journalSnapshot
+        val said = lines.lastOrNull { it.startsWith("chain:") }
+            ?: lines.lastOrNull { it.startsWith("segue") || it.contains("fade") || it.contains("deck") }
+            ?: lines.lastOrNull()
+        if (said != null) {
+            Toast.makeText(context, said.take(240), Toast.LENGTH_LONG).show()
+        }
     }
 
     DisposableEffect(Unit) {
