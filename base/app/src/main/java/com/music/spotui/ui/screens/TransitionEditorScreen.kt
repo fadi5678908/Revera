@@ -184,6 +184,12 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
      */
     var previewAt by remember { mutableStateOf(0.0) }
 
+    /**
+     * Where the preview's song was actually told to start (seconds of the first song). The player's
+     * own clock is read as an offset from its first reading, so this is what that zero means.
+     */
+    var previewPlaysFrom by remember { mutableStateOf(0.0) }
+
     val analysisA by rememberAnalysis(a.url)
     val analysisB by rememberAnalysis(b?.url)
     val bpmA = analysisA?.bpm?.roundToInt()?.takeIf { it in 40..220 }
@@ -278,6 +284,7 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
         val durA = a.durationMs / 1000.0
         val from = (durA * edit.aOut - windowSec - previewLead)
             .coerceAtLeast(durA * edit.aIn).coerceAtLeast(0.0)
+        previewPlaysFrom = from
         val pair = runCatching { listOf(trackOf(a), trackOf(next)) }.getOrNull()
         if (pair == null) {
             Toast.makeText(context, context.getString(R.string.transition_preview_no_audio), Toast.LENGTH_LONG).show()
@@ -330,17 +337,29 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
             scrub = 0f
             return@LaunchedEffect
         }
+        // The player's position is not a place in the song, it is a clock that starts at zero
+        // wherever the item was told to begin — and a mix's two players do not even agree on that
+        // (one counts from the item's start, the other from the place it was cued at). Read as an
+        // absolute place it therefore sat below the window's start and the hand never left the
+        // edge; read as an offset from the first reading, either zero lands where the song really
+        // started.
+        var base = Double.NaN
+        var lastPos = Double.NaN
         var still = 0
-        var last = -1.0
         while (previewing) {
-            val pos = runCatching { com.music.spotui.di.LocalPlayer.position() / 1000.0 }.getOrDefault(previewAt)
-            scrub = ((pos - previewAt) / windowSec).coerceIn(0.0, 1.0).toFloat()
+            val pos = runCatching { com.music.spotui.di.LocalPlayer.position() / 1000.0 }.getOrDefault(0.0)
+            if (base.isNaN()) base = pos
+            // Past the cut the queue moves to the second song and its clock restarts from its own
+            // beginning: the hand holds at the cut instead of jumping back to the window's edge.
+            val place = if (lastPos.isFinite() && pos < lastPos - 1.0) previewAt + windowSec
+            else previewPlaysFrom + (pos - base)
+            scrub = ((place - previewAt) / windowSec).coerceIn(0.0, 1.0).toFloat()
             // A little past the window: a mix that lands on the next downbeat must not be cut.
-            if (pos > previewAt + windowSec + (if (com.music.spotui.automix.AutoMix.on) 12.0 else 3.0)) break
+            if (place > previewAt + windowSec + (if (com.music.spotui.automix.AutoMix.on) 12.0 else 3.0)) break
             if (!com.music.spotui.di.LocalPlayer.active.value) break
             // Paused (or the player gone): the playhead stands still, and so does this loop.
-            still = if (pos == last) still + 1 else 0
-            last = pos
+            still = if (pos == lastPos) still + 1 else 0
+            lastPos = pos
             if (still > 150) break
             delay(33)
         }
