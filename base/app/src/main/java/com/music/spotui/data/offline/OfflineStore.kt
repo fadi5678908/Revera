@@ -13,6 +13,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
+/** The Download folder's name before the app was called fmusic: its songs are still read there. */
+private const val LEGACY_DIR_NAME = "Revera"
+
 /** A song kept for offline listening, in the app's private storage. */
 data class OfflineTrack(
     val trackId: String,
@@ -67,8 +70,6 @@ data class OfflineTrack(
     companion object {
         const val KIND_MUSIC = "MUSIC"
         const val KIND_PODCAST = "PODCAST"
-        /** Download/\<name\> the app used before it was called fmusic (its files are still read). */
-        private const val LEGACY_DIR_NAME = "Revera"
 
         fun fromJson(o: JSONObject) = OfflineTrack(
             trackId = o.getString("id"), title = o.optString("title"), artist = o.optString("artist"),
