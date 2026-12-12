@@ -7,9 +7,11 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import app.myspoti.automix.segue.GestureKind
 import app.myspoti.automix.segue.LaneSide
 import app.myspoti.automix.segue.SegueDeck
 import app.myspoti.automix.segue.SeguePlan
+import app.myspoti.automix.segue.Target
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -66,7 +68,13 @@ class SegueProcessor : BaseAudioProcessor() {
         positionUs = sinkUs - baseErrorUs
     }
 
-    fun arm(plan: SeguePlan, side: LaneSide) { holding = false; armed = Armed(plan, side) }
+    fun arm(plan: SeguePlan, side: LaneSide) {
+        holding = false
+        armedGestures = plan.gestures.count { it.kind == GestureKind.LOOP }
+        armedVoices = plan.lanes.count { it.side == side && it.target == Target.VOCAL_SPLIT }
+        passes = 0; voiceDepth = 0.0
+        armed = Armed(plan, side)
+    }
 
     /** Plain copies from the next buffer on: for a side whose lanes have settled on neutral. */
     fun disarm() { holding = false; armed = null }
@@ -75,6 +83,24 @@ class SegueProcessor : BaseAudioProcessor() {
     fun release() { if (armed != null) holding = true }
 
     val isArmed: Boolean get() = armed != null
+
+    // ── What the chain is actually doing, for the journal ──
+
+    /** The plan this side was armed with, and how many repeats and voices' cuts it carries. */
+    @Volatile private var armedGestures = 0
+    @Volatile private var armedVoices = 0
+
+    /** The repeats this side has replayed, the deepest voices' cut it reached, and its last place. */
+    @Volatile var passes = 0
+        private set
+    @Volatile var voiceDepth = 0.0
+        private set
+    @Volatile var atUs = 0L
+        private set
+
+    fun armedSummary(): String = if (armed == null) "unarmed" else
+        "${if (armed?.side == LaneSide.OUTGOING) "A" else "B"} $armedGestures repeat(s) $armedVoices voice cut(s)"
+
 
     override fun onConfigure(format: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (format.encoding != C.ENCODING_PCM_16BIT && format.encoding != C.ENCODING_PCM_FLOAT) return AudioProcessor.AudioFormat.NOT_SET
@@ -106,6 +132,9 @@ class SegueProcessor : BaseAudioProcessor() {
         if (format.encoding == C.ENCODING_PCM_FLOAT) for (i in 0 until n) s[i] = pcm.getFloat()
         else for (i in 0 until n) s[i] = pcm.getShort() / 32768f
         d.process(s, frames, at)
+        passes = d.passes
+        voiceDepth = d.voiceNow
+        atUs = d.lastAtUs
         if (format.encoding == C.ENCODING_PCM_FLOAT) for (i in 0 until n) out.putFloat(s[i])
         else for (i in 0 until n) out.putShort((s[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort())
         out.flip()

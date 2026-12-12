@@ -175,7 +175,10 @@ class LoopCountTest {
             x[i * 2 + 1] = (i % 3_000) * 1e-5f
         }
         val original = x.copyOf()
-        SegueDeck(plan(gesture), LaneSide.OUTGOING, rate, 2).process(x, frames, 0L)
+        val counted = SegueDeck(plan(gesture), LaneSide.OUTGOING, rate, 2)
+        counted.process(x, frames, 0L)
+        // One pass of the slice replayed after the song's own: what the journal reports.
+        assertEquals(1, counted.passes)
         // The first pass is the song itself, the second the slice it kept, both away from the seam.
         val middle = length / 2
         assertEquals(original[middle * 2].toDouble(), x[middle * 2].toDouble(), 1e-6)

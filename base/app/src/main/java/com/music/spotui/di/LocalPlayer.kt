@@ -650,6 +650,8 @@ object LocalPlayer {
         var loggedAt = 0L
         /** When the arm's own refusals were last written to the journal (they are not [loggedAt]'s). */
         var armLoggedAt = 0L
+        /** When the two chains' own read-out was last written to the journal. */
+        var chainLoggedAt = 0L
         var bufferedHold = false
         var recoveryAbort = false
         var recoveryGainA = 1f
@@ -740,6 +742,24 @@ object LocalPlayer {
         // never agree on the place). Corrected here, once a tick, for both songs.
         segueStages[p]?.align(p.currentPosition * 1000)
         m?.deck?.let { d -> segueStages[d]?.align(d.currentPosition * 1000) }
+        // Once a second, what the two chains are actually doing with the plan: the place each one
+        // thinks it is at, whether it was armed at all, the repeats it has replayed and the deepest
+        // voices' cut it reached. A drawing heard elsewhere than drawn is read here, not guessed.
+        m?.let { run ->
+            val now = android.os.SystemClock.uptimeMillis()
+            if (run.go && now - run.chainLoggedAt >= 1_000) {
+                run.chainLoggedAt = now
+                val plan = run.plan.segue
+                val sa = segueStages[run.a ?: p]
+                val sb = segueStages[run.deck]
+                com.music.spotui.automix.AutoMix.journal(String.format(java.util.Locale.ROOT,
+                    "chain: A %s at %.1f s (window %.1f s), %d pass, voices %.2f | B %s at %.1f s (entry %.1f s), %d pass, voices %.2f",
+                    sa?.armedSummary() ?: "no stage", (sa?.atUs ?: 0L) / 1000.0,
+                    (plan?.outgoing?.anchorUs ?: 0L) / 1000.0, sa?.passes ?: 0, sa?.voiceDepth ?: 0.0,
+                    sb?.armedSummary() ?: "no stage", (sb?.atUs ?: 0L) / 1000.0,
+                    (plan?.incoming?.anchorUs ?: 0L) / 1000.0, sb?.passes ?: 0, sb?.voiceDepth ?: 0.0))
+            }
+        }
         if (m != null && m.state >= MixState.MIXING) return mixing(m)
         if (!p.isPlaying) return false
         val next = p.nextMediaItemIndex

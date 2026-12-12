@@ -107,6 +107,18 @@ class SegueDeck(
         .sortedBy { it.atUs }
     private val loopSlice = FloatArray(if (loops.isEmpty()) 0 else frames(loops.maxOf { it.unitsUs }) * channels)
 
+    /**
+     * What this side has actually done, for the journal: the song position of the last block, the
+     * passes of a repeat replayed so far, and the depth of the voices' cut in that block. Read from
+     * another thread than the audio one, so plain and volatile enough for a number that only grows.
+     */
+    @Volatile internal var lastAtUs = 0L
+        private set
+    @Volatile internal var passes = 0
+        private set
+    @Volatile internal var voiceNow = 0.0
+        private set
+
     /** Whether this side plays a gesture: a repeat in the window, on this song or on both. */
     private fun holds(g: SeguePlan.Gesture): Boolean = g.kind == GestureKind.LOOP && when {
         !g.share -> side == LaneSide.OUTGOING
@@ -149,6 +161,8 @@ class SegueDeck(
             // The edges of each pass closed for an instant: the slice's two ends do not meet.
             val edge = min(1f, min((phase + 1f) / loopEdge, (length - phase).toFloat() / loopEdge))
             for (c in 0 until channels) x[k + c] = loopSlice[phase * channels + c] * edge
+            // One pass, one count: the replay's own sample zero, once for each time round.
+            if (phase == 0) passes++
         }
     }
 
@@ -159,6 +173,7 @@ class SegueDeck(
 
     /** [x] holds [frames] interleaved frames, changed in place; [sourceUs] is the first frame's place in the song. */
     fun process(x: FloatArray, frames: Int, sourceUs: Long) {
+        lastAtUs = sourceUs + frames * 1_000_000L / sampleRate
         val block = max(1, tuning.blockFrames)
         var done = 0
         while (done < frames) {
@@ -256,6 +271,8 @@ class SegueDeck(
         }
         val roomSend0 = room?.value(u0) ?: 0.0; val roomSend1 = room?.value(u1) ?: 0.0
         val echoSend0 = echo?.value(u0) ?: 0.0; val echoSend1 = echo?.value(u1) ?: 0.0
+        // The deepest cut this block reached: written once, off the audio's fast path.
+        var vPeak = 0.0
         for (i in 0 until n) {
             val p = (i + 1.0) / n
             val gain = g0 + (g1 - g0) * p
@@ -265,6 +282,7 @@ class SegueDeck(
             // down; the sides, the bass below the band and the air above it are left as they were.
             var v = (voice0 + (voice1 - voice0) * p).coerceIn(0.0, 1.0)
             v = v * v * (3 - 2 * v)
+            if (v > vPeak) vPeak = v
             val base = (from + i) * channels
             if (vocals != null && v > 0.0001) {
                 // The bells run whether or not the lane is up, so their state is settled when it starts.
@@ -317,6 +335,7 @@ class SegueDeck(
             }
         }
         lastGain = g1; filterMix = wantFilter; riseMix = wantRise; lastBassGain = bassGain1
+        if (vPeak > voiceNow) voiceNow = vPeak
     }
 
     /** Shelves and a bell on one state-variable filter: stable while they move, and the identity at 0 dB. */

@@ -1342,7 +1342,9 @@ private fun BoxWithConstraintsCompat(modifier: Modifier, content: @Composable an
 private fun EngineJournal() {
     val lines = com.music.spotui.automix.AutoMix.journalSnapshot
     if (lines.isEmpty()) return
-    var open by remember { mutableStateOf(false) }
+    // Open: while a drawing is being made sense of, the engine's own words are the most useful
+    // thing on the page, and a screenshot of them is the whole report.
+    var open by remember { mutableStateOf(true) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(
             Modifier.fillMaxWidth().clickable { open = !open },
@@ -1513,7 +1515,9 @@ private fun AutoMixOffCard(onEnable: () -> Unit) {
 /** The length chip: the window in bars, with its menu. */
 @Composable
 private fun BarsChip(bars: Int, onPick: (Int) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+    // Open: while a drawing is being made sense of, the engine's own words are the most useful
+    // thing on the page, and a screenshot of them is the whole report.
+    var open by remember { mutableStateOf(true) }
     Box {
         Text(
             text = stringResource(R.string.transition_bars, bars) + "  ▾",
