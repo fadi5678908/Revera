@@ -176,8 +176,13 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
 
     var scrub by remember { mutableStateOf(0f) }
     var previewing by remember { mutableStateOf(false) }
-    /** Where the preview's song was started from (seconds of the first song): the playhead's zero. */
-    var previewFrom by remember { mutableStateOf(0.0) }
+    /**
+     * Where the window itself begins in the first song (seconds). The preview starts a lead before
+     * it — the deck needs time to prepare — but the playhead's zero is *here*: the canvas draws the
+     * window and nothing else, so the hand that walks it must start where the window starts, or
+     * everything heard reads as late by the lead (which is what it did).
+     */
+    var previewAt by remember { mutableStateOf(0.0) }
 
     val analysisA by rememberAnalysis(a.url)
     val analysisB by rememberAnalysis(b?.url)
@@ -284,7 +289,9 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
             contextUri = contextUri,
             startMs = (from * 1000).toLong(),
         )
-        previewFrom = from
+        // The same window the plan line and the drawing use: ending at the listener's cut, one
+        // page's length long — and never before the part's own start.
+        previewAt = (durA * edit.aOut - windowSec).coerceAtLeast(durA * edit.aIn).coerceAtLeast(0.0)
         previewing = true
     }
 
@@ -314,10 +321,10 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
         }
     }
 
-    // The playhead is the player's own position, not a clock of its own: what a line is drawn
-    // against is then exactly what is heard, and a change that seems to land late cannot be the
-    // playhead's own drift (a free-running clock started at the tap is a second or two off the
-    // sound by the time the deck has prepared).
+    // The playhead is the player's own position read against the window's own start, not against
+    // the moment the preview was asked for: the preview opens a lead before the window (the deck
+    // has to be prepared), and a zero at the tap put the hand that far ahead of the sound, so every
+    // line looked like it was heard late. During the lead the hand waits at the window's edge.
     LaunchedEffect(previewing) {
         if (!previewing) {
             scrub = 0f
@@ -326,10 +333,10 @@ private fun EditorBody(a: SongsModel, b: SongsModel?, contextUri: String, navCon
         var still = 0
         var last = -1.0
         while (previewing) {
-            val pos = runCatching { com.music.spotui.di.LocalPlayer.position() / 1000.0 }.getOrDefault(previewFrom)
-            scrub = ((pos - previewFrom) / windowSec).coerceIn(0.0, 1.0).toFloat()
+            val pos = runCatching { com.music.spotui.di.LocalPlayer.position() / 1000.0 }.getOrDefault(previewAt)
+            scrub = ((pos - previewAt) / windowSec).coerceIn(0.0, 1.0).toFloat()
             // A little past the window: a mix that lands on the next downbeat must not be cut.
-            if (pos - previewFrom > windowSec + 3.0) break
+            if (pos > previewAt + windowSec + (if (com.music.spotui.automix.AutoMix.on) 12.0 else 3.0)) break
             if (!com.music.spotui.di.LocalPlayer.active.value) break
             // Paused (or the player gone): the playhead stands still, and so does this loop.
             still = if (pos == last) still + 1 else 0
